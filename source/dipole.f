@@ -105,3 +105,49 @@ C
        RETURN
        END
 C
+C++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+C GSM/SM frames and tilt angle psi of the centered dipole, which is along
+C the GEO z axis. Stored in /sundip_cd/ for CHAMP. /dipigrf/ and /sundip/
+C keep the IGRF dipole, which defines the coordinate systems.
+C++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+C
+       SUBROUTINE INIT_GSM_CD(iyr,iday,secs,psi)
+C
+       IMPLICIT NONE
+C
+       INTEGER*4 iyr,iday,I
+       REAL*8    secs,psi
+       REAL*8    Bo,xc,yc,zc,ct,st,cp,sp
+       REAL*8    ct0,st0,cp0,sp0
+       REAL*8    frame(12),frame_cd(12),frame_igrf(12)
+C
+       COMMON /dipigrf/Bo,xc,yc,zc,ct,st,cp,sp
+       COMMON /sundip/frame
+       COMMON /sundip_cd/frame_cd
+C
+       ct0 = ct
+       st0 = st
+       cp0 = cp
+       sp0 = sp
+       DO I = 1,12
+         frame_igrf(I) = frame(I)
+       ENDDO
+C
+       ct = 1.D0
+       st = 0.D0
+       cp = 1.D0
+       sp = 0.D0
+       CALL INIT_GSM(iyr,iday,secs,psi)
+C
+       ct = ct0
+       st = st0
+       cp = cp0
+       sp = sp0
+       DO I = 1,12
+         frame_cd(I) = frame(I)
+         frame(I) = frame_igrf(I)
+       ENDDO
+C
+       RETURN
+       END
+C

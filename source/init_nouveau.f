@@ -16,7 +16,42 @@
 !    You should have received a copy of the GNU Lesser General Public License
 !    along with IRBEM-LIB.  If not, see <http://www.gnu.org/licenses/>.
 !
+C Total magnetic field. The centered dipole (kint=5) is along the GEO z
+C axis, so its external field is evaluated in the GSM/SM frames of that
+C axis. /sundip/ holds the frames of the IGRF dipole otherwise.
+C
        SUBROUTINE CHAMP(xGEO,BxGEO,Bl,Ifail)
+C
+       IMPLICIT NONE
+C
+       INTEGER*4   Ifail,k_ext,k_l,kint,I
+       REAL*8      xGEO(3),BxGEO(3),Bl
+       REAL*8      frame(12),frame_cd(12),frame_igrf(12)
+C
+       COMMON /magmod/k_ext,k_l,kint
+       COMMON /sundip/frame
+       COMMON /sundip_cd/frame_cd
+C
+       IF (kint.NE.5 .OR. k_ext.EQ.0) THEN
+         CALL CHAMP_FIELD(xGEO,BxGEO,Bl,Ifail)
+         RETURN
+       ENDIF
+C
+       DO I = 1,12
+         frame_igrf(I) = frame(I)
+         frame(I) = frame_cd(I)
+       ENDDO
+       CALL CHAMP_FIELD(xGEO,BxGEO,Bl,Ifail)
+       DO I = 1,12
+         frame(I) = frame_igrf(I)
+       ENDDO
+C
+       RETURN
+       END
+C
+C++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+C
+       SUBROUTINE CHAMP_FIELD(xGEO,BxGEO,Bl,Ifail)
 C
        IMPLICIT NONE
 C

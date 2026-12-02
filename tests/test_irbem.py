@@ -124,3 +124,48 @@ def test_cached_lstar_does_not_reuse_lines_of_another_field() -> None:
     series = mag.make_lstar_shell_splitting(3 * [SM_TIME], position, {"Kp": np.array(kp)}, ALPHA)
     assert series.lstar.shape == (ALPHA.size, 3)
     np.testing.assert_array_equal(series.lstar, np.stack(single, axis=1))
+
+
+# March equinox: the tilt of a dipole along the GEO z axis is zero
+ZERO_TILT_TIME = datetime(2008, 3, 20, 5, 58, 51)  # noqa: DTZ001 IRBEM takes naive UT times
+
+
+@pytest.mark.parametrize("kext", ["T89", "OPQ77", "T96", "T01", "T01S", "T04"])
+@pytest.mark.parametrize("update_interval", [0, 1])
+def test_centered_dipole_external_field_is_aligned(kext: str, update_interval: int) -> None:
+    """The external field uses the tilt of the centered dipole, not of the IGRF dipole."""
+    options = irbem.IrbemOptions(
+        igrf_update_interval_days=update_interval,
+        internal_field_model=irbem.InternalFieldModel.CENTERED_DIPOLE,
+    )
+    mag = irbem.MagFields(kext=kext, sysaxes=irbem.IRBEM_SYSAXIS_GEO, options=options)
+    maginput: dict[irbem.MagInputKeys, np.number] = dict.fromkeys(
+        ("Kp", "Dst", "Pdyn", "ByIMF", "BzIMF", "G1", "G2", "G3", "W1", "W2", "W3", "W4", "W5", "W6"), np.float64(0.0)
+    )
+    maginput |= {"Kp": np.float64(20.0), "Dst": np.float64(-10.0), "Pdyn": np.float64(2.0)}
+    position: dict[Literal["x1", "x2", "x3"], np.floating] = {
+        "x1": np.float64(4.0),
+        "x2": np.float64(0.0),
+        "x3": np.float64(0.0),
+    }
+    out = mag.get_field_multi(ZERO_TILT_TIME, position, maginput)
+    # North-south symmetric: no horizontal field in the equatorial plane
+    np.testing.assert_allclose(out.bgeo[0, :2], 0.0, atol=0.05)
+    if kext == "T89":
+        np.testing.assert_allclose(out.bgeo[0, 2], 436.2, atol=0.1)
+
+
+def test_centered_dipole_mag_input_matches_geo() -> None:
+    """MAG input uses the IGRF dipole axis, as in Coords (upstream issue 62)."""
+    geo = np.array([[4.0, 1.0, 0.5]])
+    mag_pos = irbem.Coords().transform(SM_TIME, geo, irbem.IRBEM_SYSAXIS_GEO, irbem.IRBEM_SYSAXIS_MAG)
+    options = irbem.IrbemOptions(
+        igrf_update_interval_days=0, internal_field_model=irbem.InternalFieldModel.CENTERED_DIPOLE
+    )
+    bgeo = []
+    for sysaxes, pos in ((irbem.IRBEM_SYSAXIS_GEO, geo[0]), (irbem.IRBEM_SYSAXIS_MAG, mag_pos[0])):
+        mag = irbem.MagFields(kext="T89", sysaxes=sysaxes, options=options)
+        position: dict[Literal["x1", "x2", "x3"], np.floating] = {"x1": pos[0], "x2": pos[1], "x3": pos[2]}
+        out = mag.get_field_multi(SM_TIME, position, {"Kp": np.float64(20.0)})
+        bgeo.append(out.bgeo[0])
+    np.testing.assert_allclose(bgeo[0], bgeo[1], rtol=1e-8)

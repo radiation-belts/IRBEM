@@ -751,6 +751,9 @@ c
       endif
 c
       if ( ut.ge.0.0 ) CALL INIT_GSM(iyearsat,idoy,UT,psi)
+c     the external field models need the tilt of the dipole in use
+      if ( ut.ge.0.0 .and. kint.eq.5 )
+     &     CALL INIT_GSM_CD(iyearsat,idoy,UT,psi)
       tilt = psi/rad
 
       a2000_iyear=iyearsat
