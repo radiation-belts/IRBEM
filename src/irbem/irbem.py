@@ -1481,8 +1481,7 @@ def _lcds_search(
         }
 
         lstar_res = mag.make_lstar_shell_splitting(time, equator_sm_pos, maginput, np.array([alpha]))
-        b_mirr_nT = mag.find_mirror_point(time, equator_sm_pos, maginput, alpha)
-        b_mirr_G = b_mirr_nT.bmirr / 1e5
+        b_mirr_G = lstar_res.blocal / 1e5  # blocal is the field at the mirror point
 
         inv_k = np.sqrt(b_mirr_G) * lstar_res.xj
         # An equatorially mirroring particle has K = 0 exactly; IRBEM returns numerical
