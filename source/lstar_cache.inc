@@ -20,6 +20,9 @@
 ! coarse samples per tracing direction, refinement of B(s)
       PARAMETER (LC_NS=2000, LC_NREF=8)
       PARAMETER (LC_NKEY=25, LC_MAXFLX=110)
+! (lc_fix needs LC_NREF=8). Step of the grid lines, relative to lc_step
+      REAL*8 LC_HGRID
+      PARAMETER (LC_HGRID=1.5D0)
 ! lowest radius lines are traced to, highest before they count as open,
 ! and radius below which |B| is allowed to have another maximum
       REAL*8 LC_RLOW,LC_ROWN,LC_RHIGH,LC_RTRIM

@@ -27,11 +27,15 @@ C
        INTEGER*4   Ifail,k_ext,k_l,kint,I
        REAL*8      xGEO(3),BxGEO(3),Bl
        REAL*8      frame(12),frame_cd(12),frame_igrf(12)
+C Number of calls, for benchmarks/lstar_benchmark.py
+       INTEGER*8   NCHAMP
+       COMMON /champcnt/NCHAMP
 C
        COMMON /magmod/k_ext,k_l,kint
        COMMON /sundip/frame
        COMMON /sundip_cd/frame_cd
 C
+       NCHAMP = NCHAMP+1
        IF (kint.NE.5 .OR. k_ext.EQ.0) THEN
          CALL CHAMP_FIELD(xGEO,BxGEO,Bl,Ifail)
          RETURN

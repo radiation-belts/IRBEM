@@ -178,7 +178,7 @@ C
       key(4) = idoy
       key(5) = UT
       key(6) = options(2)
-C RK4: the error of the step goes with its 4th power
+C the error of the tracing goes with the 4th power of the step
       key(7) = MIN(1.5D0,(lc_tol/1.D-3)**0.25D0)
 C (no field model reads more than maginput(1:18))
       DO i = 1,18
@@ -257,6 +257,135 @@ C also catches a NaN field
       END
 C
 C-----------------------------------------------------------------------
+C As lc_trace, with one CHAMP call per step: Adams-Bashforth-Moulton of
+C 4th order, started with RK4. The difference between the predicted and
+C the corrected point (gap, relative to r) estimates the error. Steps
+C with a gap above the accuracy of the lines are redone with RK4.
+C-----------------------------------------------------------------------
+      SUBROUTINE lc_trace_abm(x0,h,rlow,rmax,n,b,r,xp,ok)
+      IMPLICIT NONE
+      INCLUDE 'lstar_cache.inc'
+      INTEGER*4 n,ok,Ifail,k
+      REAL*8 x0(3),h,rlow,rmax,b(0:LC_NS),r(0:LC_NS),xp(3,0:LC_NS)
+C unit vectors along B: u at the last four points, un at the new point
+      REAL*8 u(3,0:3),un(3),x1(3),x2(3),Bv(3),Bl,gap,g,tol
+      REAL*8 lc_dist
+C field at the end of the last sksyst step
+      REAL*8 ckx(3),ckB(3),ckBl
+      INTEGER*4 ckvalid
+      COMMON /sksyst_fsal/ckx,ckB,ckBl,ckvalid
+C
+      ok = 0
+      n = -1
+      tol = 1.D-3*lc_dsfac**4
+      CALL CHAMP(x0,Bv,Bl,Ifail)
+      IF (Ifail.LT.0) RETURN
+      n = 0
+      b(0) = Bl
+      DO k = 1,3
+        xp(k,0) = x0(k)
+        u(k,0) = Bv(k)/Bl
+      ENDDO
+      r(0) = SQRT(x0(1)**2+x0(2)**2+x0(3)**2)
+10    CONTINUE
+      IF (r(n).LT.rlow) THEN
+        ok = 1
+        RETURN
+      ENDIF
+      IF (n.GE.LC_NS .OR. r(n).GT.rmax) RETURN
+      IF (n.LT.3) THEN
+        CALL sksyst(h,xp(1,n),x2,Bl,Ifail)
+        IF (Ifail.LT.0) RETURN
+C also catches a NaN field
+        IF (.NOT.(Bl.GT.0.D0)) RETURN
+        DO k = 1,3
+          un(k) = ckB(k)/ckBl
+        ENDDO
+      ELSE
+        DO k = 1,3
+          x1(k) = xp(k,n)+h/24.D0*(55.D0*u(k,0)-59.D0*u(k,1)
+     &           +37.D0*u(k,2)-9.D0*u(k,3))
+        ENDDO
+        CALL CHAMP(x1,Bv,Bl,Ifail)
+        IF (Ifail.LT.0) RETURN
+        IF (.NOT.(Bl.GT.0.D0)) RETURN
+        DO k = 1,3
+          un(k) = Bv(k)/Bl
+          x2(k) = xp(k,n)+h/24.D0*(9.D0*un(k)+19.D0*u(k,0)
+     &           -5.D0*u(k,1)+u(k,2))
+        ENDDO
+        gap = lc_dist(x1,x2)/r(n)
+        IF (gap.GT.tol) THEN
+          CALL lc_redo(xp(1,n),h,tol*r(n),x2,Bl,Ifail)
+          IF (Ifail.LT.0) RETURN
+          IF (.NOT.(Bl.GT.0.D0)) RETURN
+          DO k = 1,3
+            un(k) = ckB(k)/ckBl
+          ENDDO
+        ELSE
+C B belongs to the predicted point. Take it at the corrected one if the
+C gap times the gradient of ln B, from the last step, is not small
+          g = (lc_dist(un,u(1,0))+ABS(LOG(Bl/b(n))))/ABS(h)
+          IF (gap*MAX(3.D0,r(n)*g).GT.0.3D0*tol) THEN
+            CALL CHAMP(x2,Bv,Bl,Ifail)
+            IF (Ifail.LT.0) RETURN
+            IF (.NOT.(Bl.GT.0.D0)) RETURN
+            DO k = 1,3
+              un(k) = Bv(k)/Bl
+            ENDDO
+          ENDIF
+        ENDIF
+      ENDIF
+      n = n+1
+      b(n) = Bl
+      DO k = 1,3
+        xp(k,n) = x2(k)
+        u(k,3) = u(k,2)
+        u(k,2) = u(k,1)
+        u(k,1) = u(k,0)
+        u(k,0) = un(k)
+      ENDDO
+      r(n) = SQRT(x2(1)**2+x2(2)**2+x2(3)**2)
+      GOTO 10
+      END
+C
+C-----------------------------------------------------------------------
+C One step h from x1 to x2 with RK4 in 1, 2, 4, 8 substeps, until two
+C results agree within eps. Bl is the field at x2.
+C-----------------------------------------------------------------------
+      SUBROUTINE lc_redo(x1,h,eps,x2,Bl,Ifail)
+      IMPLICIT NONE
+      INTEGER*4 Ifail,ns,is,k
+      REAL*8 x1(3),h,eps,x2(3),Bl,xa(3),xb(3),d,lc_dist
+      ns = 1
+10    DO k = 1,3
+        xa(k) = x1(k)
+      ENDDO
+      DO is = 1,ns
+        CALL sksyst(h/ns,xa,xb,Bl,Ifail)
+        IF (Ifail.LT.0) RETURN
+        IF (.NOT.(Bl.GT.0.D0)) RETURN
+        DO k = 1,3
+          xa(k) = xb(k)
+        ENDDO
+      ENDDO
+      d = lc_dist(xa,x2)
+      DO k = 1,3
+        x2(k) = xa(k)
+      ENDDO
+      IF (ns.EQ.1 .OR. (d.GT.eps .AND. ns.LT.8)) THEN
+        ns = 2*ns
+        GOTO 10
+      ENDIF
+      END
+C
+      REAL*8 FUNCTION lc_dist(a,b)
+      IMPLICIT NONE
+      REAL*8 a(3),b(3)
+      lc_dist = SQRT((a(1)-b(1))**2+(a(2)-b(2))**2+(a(3)-b(3))**2)
+      END
+C
+C-----------------------------------------------------------------------
 C Refine B(s) LC_NREF times with 4-point Lagrange interpolation of ln B
 C b(0:n) -> f(0:n*LC_NREF); n>=3. Coarse samples are kept exactly.
 C-----------------------------------------------------------------------
@@ -281,6 +410,112 @@ C-----------------------------------------------------------------------
         ENDDO
       ENDDO
       f(n*LC_NREF) = b(n)
+      END
+C
+C-----------------------------------------------------------------------
+C Correct f(0:n*LC_NREF) from lc_refine where the samples b(0:n) at
+C positions x, spacing h, are too coarse. Such intervals get the true
+C field at both ends, 1/2, 1/4 and 3/4, and if needed at the odd eighths,
+C until it is predicted by the coarser level.
+C-----------------------------------------------------------------------
+      SUBROUTINE lc_fix(n,b,f,x,h)
+      IMPLICIT NONE
+      INCLUDE 'lstar_cache.inc'
+      INTEGER*4 n,i,j,k,st,kn,Ifail,bad(0:2*LC_NS)
+      SAVE bad
+      REAL*8 b(0:n),f(0:*),x(3,0:n),h
+      REAL*8 u0(3),u1(3),b0,b1,xm(3),Bv(3),Bl,t,hs,d,tol
+C e: ln of true over interpolated field
+      REAL*8 e(0:8),lc_lagr
+C
+      tol = 1.D-3*lc_dsfac**4
+      DO i = 0,n
+        bad(i) = 0
+      ENDDO
+C ln B at k from its neighbours at 1 and 3 steps: 16 times the error of
+C the interpolation between the samples
+      DO k = 3,n-3
+        d = LOG(b(k))-(9.D0*LOG(b(k-1)*b(k+1))
+     &     -LOG(b(k-3)*b(k+3)))/16.D0
+        IF (ABS(d).GT.16.D0*tol) THEN
+          bad(k-1) = 1
+          bad(k) = 1
+        ENDIF
+      ENDDO
+C
+      kn = -1
+      DO i = 0,n-1
+        IF (bad(i).EQ.0) GOTO 90
+C field and direction at both ends
+        IF (kn.EQ.i) THEN
+          b0 = b1
+          DO k = 1,3
+            u0(k) = u1(k)
+          ENDDO
+        ELSE
+          CALL CHAMP(x(1,i),Bv,b0,Ifail)
+          IF (Ifail.LT.0 .OR. .NOT.(b0.GT.0.D0)) GOTO 90
+          DO k = 1,3
+            u0(k) = Bv(k)/b0
+          ENDDO
+        ENDIF
+        CALL CHAMP(x(1,i+1),Bv,b1,Ifail)
+        IF (Ifail.LT.0 .OR. .NOT.(b1.GT.0.D0)) GOTO 90
+        kn = i+1
+        d = 0.D0
+        DO k = 1,3
+          u1(k) = Bv(k)/b1
+          d = d+u0(k)*(x(k,i+1)-x(k,i))
+        ENDDO
+        hs = SIGN(h,d)
+        e(0) = LOG(b0/b(i))
+        e(8) = LOG(b1/b(i+1))
+C
+        st = 8
+20      d = 0.D0
+        DO j = st/2,8-st/2,st
+C cubic Hermite interpolation of the position
+          t = j/8.D0
+          DO k = 1,3
+            xm(k) = (1.D0+2.D0*t)*(1.D0-t)**2*x(k,i)
+     &             +t*(1.D0-t)**2*hs*u0(k)
+     &             +t*t*(3.D0-2.D0*t)*x(k,i+1)
+     &             +t*t*(t-1.D0)*hs*u1(k)
+          ENDDO
+          CALL CHAMP(xm,Bv,Bl,Ifail)
+          IF (Ifail.LT.0 .OR. .NOT.(Bl.GT.0.D0)) GOTO 90
+          e(j) = LOG(Bl/f(8*i+j))
+          d = MAX(d,ABS(e(j)-lc_lagr(e,st,j)))
+        ENDDO
+        st = st/2
+        IF (st.EQ.4 .OR. (st.EQ.2 .AND. d.GT.tol)) GOTO 20
+        IF (st.EQ.2) THEN
+          DO j = 1,7,2
+            e(j) = lc_lagr(e,st,j)
+          ENDDO
+        ENDIF
+C the next interval still needs its first sample as it is
+        DO j = 0,7
+          f(8*i+j) = f(8*i+j)*EXP(e(j))
+        ENDDO
+        IF (bad(i+1).EQ.0) f(8*i+8) = f(8*i+8)*EXP(e(8))
+90      CONTINUE
+      ENDDO
+      END
+C
+C Lagrange interpolation at j of e(0:8), known at every st-th point
+      REAL*8 FUNCTION lc_lagr(e,st,j)
+      IMPLICIT NONE
+      INTEGER*4 st,j,k,q
+      REAL*8 e(0:8),w
+      lc_lagr = 0.D0
+      DO q = 0,8,st
+        w = e(q)
+        DO k = 0,8,st
+          IF (k.NE.q) w = w*DBLE(j-k)/DBLE(q-k)
+        ENDDO
+        lc_lagr = lc_lagr+w
+      ENDDO
       END
 C
 C-----------------------------------------------------------------------
@@ -450,11 +685,11 @@ C
       xm(2) = SIN(th)*SIN(ph)
       xm(3) = COS(th)
       CALL MAG_GEO(xm,x0)
-      h = lc_step(1.D0/SIN(th)**2)
+      h = LC_HGRID*lc_step(1.D0/SIN(th)**2)
 C B points into the Earth in the north: -h leaves it
-      CALL lc_trace(x0,-h,LC_RLOW,LC_RHIGH,n2,b2,r2,p2,ok)
+      CALL lc_trace_abm(x0,-h,LC_RLOW,LC_RHIGH,n2,b2,r2,p2,ok)
       IF (ok.EQ.0) RETURN
-      CALL lc_trace(x0,h,LC_RLOW,LC_RHIGH,n1,b1,r1,p1,ok)
+      CALL lc_trace_abm(x0,h,LC_RLOW,LC_RHIGH,n1,b1,r1,p1,ok)
       IF (ok.EQ.0) RETURN
 C |B| may decrease again below the surface: cut each end at its maximum
       CALL lc_trim(n1,b1,r1)
@@ -481,6 +716,7 @@ C
           ENDIF
         ENDDO
       ENDDO
+      CALL lc_fix(n,b,lc_pool(io),lc_pool(ix),h)
       lc_npool = lc_npool+nf+1+3*(n+1)
       lc_n(l) = nf
       lc_h(l) = h/LC_NREF
