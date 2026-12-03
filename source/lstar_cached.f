@@ -1199,7 +1199,8 @@ C-----------------------------------------------------------------------
       REAL*8 Bm0,K0,hlim,Phi,hmin,hlon
       REAL*8 th(LC_MAXPHI),F(LC_MAXPHI),h(2,LC_MAXPHI)
       REAL*8 px(3,2,LC_MAXPHI),Pold,hold,dh,htol
-      REAL*8 u(LC_MAXPHI),up,lc_u
+      REAL*8 u(LC_MAXPHI),up,lc_u,x
+      INTEGER*4 k
       REAL*8 pi,rad
       COMMON /rconst/rad,pi
 C
@@ -1245,12 +1246,16 @@ C converged? (ic)
 C hmin must be accurate, or clearly on one side of the limit
         IF (dh.GT.htol .AND. ABS(hmin-hlim).LT.3.D0*dh) ic = 0
 C old longitudes unchanged, new ones where the old ones predict them
+C (by trigonometric interpolation through all old longitudes)
         DO ii = 0,n-1
           IF (MOD(ii,2).EQ.0) THEN
             up = u(1+ii*m)
           ELSE
-            up = 0.5625D0*(u(1+(ii-1)*m)+u(1+MOD(ii+1,n)*m))
-     &          -0.0625D0*(u(1+MOD(ii-3+n,n)*m)+u(1+MOD(ii+3,n)*m))
+            up = 0.D0
+            DO k = 0,n-1,2
+              x = pi*(ii-k)/n
+              up = up+u(1+k*m)*SIN(0.5D0*n*x)/(0.5D0*n*TAN(x))
+            ENDDO
           ENDIF
           IF (ABS(lc_u(th(1+ii*m))-up).GT.10.D0*lc_tol*up) ic = 0
         ENDDO
