@@ -169,3 +169,23 @@ def test_centered_dipole_mag_input_matches_geo() -> None:
         out = mag.get_field_multi(SM_TIME, position, {"Kp": np.float64(20.0)})
         bgeo.append(out.bgeo[0])
     np.testing.assert_allclose(bgeo[0], bgeo[1], rtol=1e-8)
+
+
+@pytest.mark.parametrize("alpha", [20.0, 60.0, 89.0, 120.0])
+def test_find_mirror_point(alpha: float) -> None:
+    """Bmirr is Blocal / sin(alpha)^2, and is the field at the returned position."""
+    mag = irbem.MagFields(kext="T89", sysaxes=irbem.IRBEM_SYSAXIS_GEO)
+    position: dict[Literal["x1", "x2", "x3"], np.floating] = {
+        "x1": np.float64(4.0),
+        "x2": np.float64(1.0),
+        "x3": np.float64(1.0),
+    }
+    out = mag.find_mirror_point(TIME, position, MAGINPUT, alpha)
+    np.testing.assert_allclose(out.bmirr, out.blocal / np.sin(np.radians(alpha)) ** 2, rtol=1e-8)
+    mirror: dict[Literal["x1", "x2", "x3"], np.floating] = {
+        "x1": out.posit[0],
+        "x2": out.posit[1],
+        "x3": out.posit[2],
+    }
+    field = mag.get_field_multi(TIME, mirror, MAGINPUT)
+    np.testing.assert_allclose(np.linalg.norm(field.bgeo[0]), out.bmirr, rtol=1e-8)
