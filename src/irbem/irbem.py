@@ -1460,18 +1460,21 @@ def _lcds_search(
         trace = mag.trace_field_line(time, _sm_pos(x_sm), maginput, r0=search.trace_r0)
         return _count_field_minima(trace.blocal) == 1
 
-    def calc_lstar_and_inv_k(x_sm: float, alpha: float) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-        """Real L* for ALL pitch angles at x_sm via one drift-shell array call.
+    def calc_lstar_and_inv_k(
+        x_sm: float, alphas: NDArray[np.float64]
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        """Real L* and K for the given pitch angles at x_sm via one drift-shell array call.
 
-        Returns an (n_pa,) array; entries <= 0 are open/invalid for that pitch angle.
+        Returns two (len(alphas),) arrays; L* <= 0 or NaN means open/invalid for that pitch angle.
         """
+        open_shell = np.full(alphas.size, -1.0)
         trace = mag.trace_field_line(time, _sm_pos(x_sm), maginput, r0=search.trace_r0)
         if _count_field_minima(trace.blocal) != 1:
-            return np.full(n_pa, -1.0), np.full(n_pa, -1.0)
+            return open_shell, open_shell.copy()
 
         equator = mag.find_magequator(time, _sm_pos(x_sm), maginput)  # GEO; shared by all alpha
         if not np.all(np.isfinite(equator.xgeo)) or np.any(equator.xgeo <= FORTRAN_BAD_VALUE):
-            return np.full(n_pa, -1.0), np.full(n_pa, -1.0)
+            return open_shell, open_shell.copy()
 
         equator_sm = coords.transform(time, equator.xgeo, IRBEM_SYSAXIS_GEO, IRBEM_SYSAXIS_SM)
         equator_sm_pos: dict[Literal["x1", "x2", "x3"], np.float64] = {
@@ -1480,16 +1483,16 @@ def _lcds_search(
             "x3": equator_sm[0, 2],
         }
 
-        lstar_res = mag.make_lstar_shell_splitting(time, equator_sm_pos, maginput, np.array([alpha]))
-        b_mirr_G = lstar_res.blocal / 1e5  # blocal is the field at the mirror point
+        # Outputs are (n_alpha, ntime) = (len(alphas), 1).
+        lstar_res = mag.make_lstar_shell_splitting(time, equator_sm_pos, maginput, alphas)
+        b_mirr_G = lstar_res.blocal[:, 0] / 1e5  # blocal is the field at the mirror point
 
-        inv_k = np.sqrt(b_mirr_G) * lstar_res.xj
+        inv_k = np.sqrt(b_mirr_G) * lstar_res.xj[:, 0]
         # An equatorially mirroring particle has K = 0 exactly; IRBEM returns numerical
         # noise there (up to ~1e-7) that differs between compilers and CPUs.
-        if np.isclose(alpha, 90.0):
-            inv_k = np.zeros_like(inv_k)
+        inv_k[np.isclose(alphas, 90.0)] = 0.0
 
-        return lstar_res.lstar.reshape(-1), inv_k.reshape(-1)
+        return lstar_res.lstar[:, 0], inv_k
 
     max_r = search.max_r
     coarse_step = search.coarse_step
@@ -1549,24 +1552,29 @@ def _lcds_search(
     # --- Pass 3: real L* test for all pitch angles, sharing each probe's array call. ---
     # Every pitch angle's L* boundary is at or inside x_anchor. March inward; the first
     # probe (largest x) where a given angle's shell is closed is its outermost boundary.
-    # Closure is monotone going in, so `found` only grows -> stop once all angles resolve.
+    # Every pitch angle is tested from x_anchor: the boundary is not monotone in pitch angle
+    # (low pitch angles typically open further in), so one angle's boundary must not cap the
+    # next. Closure is monotone going in, so `found` only grows -> stop once all angles resolve.
     lcds = np.full(n_pa, np.nan)
     x_at = np.full(n_pa, np.nan)
     inv_k = np.full(n_pa, np.nan)
     found = np.zeros(n_pa, dtype=bool)
 
-    for ipa, alpha_single in enumerate(alpha):
-        x_sm = x_anchor
-        while x_sm > inner_floor:
-            lstar, inv_k_single = calc_lstar_and_inv_k(x_sm, alpha_single)
-            if lstar[0] > 0.0:
-                lcds[ipa] = lstar[0]
-                x_at[ipa] = x_sm
-                found[ipa] = True
-                inv_k[ipa] = inv_k_single[0]
-                x_anchor = x_sm
-                break
-            x_sm -= fine_step
+    x_sm = x_anchor
+    while not found.all() and x_sm > inner_floor:
+        pending = np.flatnonzero(~found)
+        lstar, inv_k_pending = calc_lstar_and_inv_k(x_sm, alpha[pending])
+        closed_now = np.nan_to_num(lstar, nan=-1.0) > 0.0
+        resolved = pending[closed_now]
+        lcds[resolved] = lstar[closed_now]
+        inv_k[resolved] = inv_k_pending[closed_now]
+        x_at[resolved] = x_sm
+        found[resolved] = True
+        x_sm -= fine_step
+
+    if found.any():
+        # Warm-start the next time step from the innermost boundary found.
+        x_anchor = float(np.nanmin(x_at))
 
     at_ceiling = found & (x_at >= max_r - fine_step)
     return LCDSResult(lcds=lcds, inv_k=inv_k, found=found, at_ceiling=at_ceiling, x_sm=float(x_anchor))
