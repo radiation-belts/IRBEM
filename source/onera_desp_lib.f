@@ -1595,7 +1595,7 @@ c      before maginput is overwritten below
           CALL lc_reset
       endif
       CALL lc_select(iyearsat,idoy,UT,options,maginput,
-     & lc_opttol(options))
+     & lc_opttol(options),0)
 c
 c      load the GDZ and GSM coordinates in unused end of maginput
        maginput(20) = alti

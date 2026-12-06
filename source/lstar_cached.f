@@ -111,7 +111,7 @@ C
         IF (ifail.LT.0) GOTO 99
 C
         CALL lc_select(iyearsat(isat),idoy(isat),UT(isat),options,
-     &       maginput(1,isat),tol)
+     &       maginput(1,isat),tol,0)
         CALL lc_position(xGEO,ndim,isat,Nipa,alpha,Lm,Lstar,BLOCAL,
      &       BMIN(isat),XJ)
 99      CONTINUE
@@ -156,12 +156,13 @@ C-----------------------------------------------------------------------
 C
 C-----------------------------------------------------------------------
 C Set the accuracy. Keep the cache if the field and the step along the
-C lines, which follows from the accuracy, are unchanged, else start anew
+C lines, which follows from the accuracy, are unchanged, else start anew.
+C mode 0: L* only, on coarser grid lines (LC_GLSTAR). 1: drift loss cone
 C-----------------------------------------------------------------------
-      SUBROUTINE lc_select(iyear,idoy,UT,options,maginput,tol)
+      SUBROUTINE lc_select(iyear,idoy,UT,options,maginput,tol,mode)
       IMPLICIT NONE
       INCLUDE 'lstar_cache.inc'
-      INTEGER*4 iyear,idoy,options(5)
+      INTEGER*4 iyear,idoy,options(5),mode
       REAL*8 UT,maginput(25),tol
       INTEGER*4 i,same
       INTEGER*4 k_ext,k_l,kint
@@ -184,6 +185,8 @@ C (no field model reads more than maginput(1:18))
       DO i = 1,18
         key(7+i) = maginput(i)
       ENDDO
+      key(26) = 1.D0
+      IF (mode.EQ.0) key(26) = LC_GLSTAR
       same = lc_valid
 C (a NaN input never compares equal and therefore resets the cache)
       DO i = 1,LC_NKEY
@@ -198,6 +201,7 @@ C
         lc_key(i) = key(i)
       ENDDO
       lc_dsfac = key(7)
+      lc_gfac = key(26)
       lc_nphi = LC_MAXPHI
       lc_dth = rad/LC_NSUB
       lc_jmax = 100*LC_NSUB
@@ -261,12 +265,15 @@ C As lc_trace, with one CHAMP call per step: Adams-Bashforth-Moulton of
 C 4th order, started with RK4. The difference between the predicted and
 C the corrected point (gap, relative to r) estimates the error. Steps
 C with a gap above the accuracy of the lines are redone with RK4.
+C B0, B0l: the field at x0. Computed here, and returned, if B0l is not
+C positive on input.
 C-----------------------------------------------------------------------
-      SUBROUTINE lc_trace_abm(x0,h,rlow,rmax,n,b,r,xp,ok)
+      SUBROUTINE lc_trace_abm(x0,h,rlow,rmax,B0,B0l,n,b,r,xp,ok)
       IMPLICIT NONE
       INCLUDE 'lstar_cache.inc'
       INTEGER*4 n,ok,Ifail,k
       REAL*8 x0(3),h,rlow,rmax,b(0:LC_NS),r(0:LC_NS),xp(3,0:LC_NS)
+      REAL*8 B0(3),B0l
 C unit vectors along B: u at the last four points, un at the new point
       REAL*8 u(3,0:3),un(3),x1(3),x2(3),Bv(3),Bl,gap,g,tol
       REAL*8 lc_dist
@@ -277,15 +284,23 @@ C field at the end of the last sksyst step
 C
       ok = 0
       n = -1
-      tol = 1.D-3*lc_dsfac**4
-      CALL CHAMP(x0,Bv,Bl,Ifail)
-      IF (Ifail.LT.0) RETURN
+      tol = 1.D-3*(lc_gfac*lc_dsfac)**4
+      IF (.NOT.(B0l.GT.0.D0)) THEN
+        CALL CHAMP(x0,B0,B0l,Ifail)
+        IF (Ifail.LT.0) RETURN
+      ENDIF
+      Bl = B0l
       n = 0
       b(0) = Bl
+C the first RK4 stage is at x0 as well
       DO k = 1,3
         xp(k,0) = x0(k)
-        u(k,0) = Bv(k)/Bl
+        u(k,0) = B0(k)/Bl
+        ckx(k) = x0(k)
+        ckB(k) = B0(k)
       ENDDO
+      ckBl = Bl
+      ckvalid = 1
       r(0) = SQRT(x0(1)**2+x0(2)**2+x0(3)**2)
 10    CONTINUE
       IF (r(n).LT.rlow) THEN
@@ -428,7 +443,7 @@ C-----------------------------------------------------------------------
 C e: ln of true over interpolated field
       REAL*8 e(0:8),lc_lagr
 C
-      tol = 1.D-3*lc_dsfac**4
+      tol = 1.D-3*(lc_gfac*lc_dsfac)**4
       DO i = 0,n
         bad(i) = 0
       ENDDO
@@ -656,7 +671,7 @@ C-----------------------------------------------------------------------
       IMPLICIT NONE
       INCLUDE 'lstar_cache.inc'
       INTEGER*4 i,j,l,n1,n2,n,nf,ok,k,m,kmin,io,ix
-      REAL*8 th,ph,h,x0(3),xm(3)
+      REAL*8 th,ph,h,x0(3),xm(3),B0(3),B0l
       REAL*8 b1(0:LC_NS),r1(0:LC_NS),b2(0:LC_NS),r2(0:LC_NS)
       REAL*8 p1(3,0:LC_NS),p2(3,0:LC_NS),b(0:2*LC_NS)
       SAVE b1,r1,b2,r2,p1,p2,b
@@ -685,11 +700,12 @@ C
       xm(2) = SIN(th)*SIN(ph)
       xm(3) = COS(th)
       CALL MAG_GEO(xm,x0)
-      h = LC_HGRID*lc_step(1.D0/SIN(th)**2)
+      h = LC_HGRID*lc_gfac*lc_step(1.D0/SIN(th)**2)
 C B points into the Earth in the north: -h leaves it
-      CALL lc_trace_abm(x0,-h,LC_RLOW,LC_RHIGH,n2,b2,r2,p2,ok)
+      B0l = 0.D0
+      CALL lc_trace_abm(x0,-h,LC_RLOW,LC_RHIGH,B0,B0l,n2,b2,r2,p2,ok)
       IF (ok.EQ.0) RETURN
-      CALL lc_trace_abm(x0,h,LC_RLOW,LC_RHIGH,n1,b1,r1,p1,ok)
+      CALL lc_trace_abm(x0,h,LC_RLOW,LC_RHIGH,B0,B0l,n1,b1,r1,p1,ok)
       IF (ok.EQ.0) RETURN
 C |B| may decrease again below the surface: cut each end at its maximum
       CALL lc_trim(n1,b1,r1)

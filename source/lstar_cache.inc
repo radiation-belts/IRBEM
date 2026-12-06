@@ -19,10 +19,15 @@
       PARAMETER (LC_MAXLIN=20000, LC_MAXPOOL=8000000)
 ! coarse samples per tracing direction, refinement of B(s)
       PARAMETER (LC_NS=2000, LC_NREF=8)
-      PARAMETER (LC_NKEY=25, LC_MAXFLX=110)
+      PARAMETER (LC_NKEY=26, LC_MAXFLX=110)
 ! (lc_fix needs LC_NREF=8). Step of the grid lines, relative to lc_step
       REAL*8 LC_HGRID
       PARAMETER (LC_HGRID=1.5D0)
+! Step and accuracy of the grid lines for L* (lc_select mode 0), relative
+! to those for the drift loss cone. The lines then add little to the
+! error of L*, but the drift loss cone needs the mirror altitudes to a km
+      REAL*8 LC_GLSTAR
+      PARAMETER (LC_GLSTAR=1.5D0)
 ! lowest radius lines are traced to, highest before they count as open,
 ! and radius below which |B| is allowed to have another maximum
       REAL*8 LC_RLOW,LC_ROWN,LC_RHIGH,LC_RTRIM
@@ -36,12 +41,13 @@
       INTEGER*4 lc_li(LC_MAXLIN),lc_lj(LC_MAXLIN)
       INTEGER*4 lc_off(LC_MAXLIN),lc_n(LC_MAXLIN),lc_kmin(LC_MAXLIN)
       INTEGER*4 lc_nflx(LC_MAXPHI)
-      REAL*8 lc_dth,lc_dsfac,lc_tol
+      REAL*8 lc_dth,lc_dsfac,lc_gfac,lc_tol
       REAL*8 lc_key(LC_NKEY)
       REAL*8 lc_h(LC_MAXLIN),lc_bmin(LC_MAXLIN),lc_bfoot(LC_MAXLIN)
       REAL*8 lc_flx(0:LC_MAXFLX,LC_MAXPHI)
       REAL*8 lc_pool(LC_MAXPOOL)
-      COMMON /lstar_cache/ lc_key,lc_dth,lc_dsfac,lc_tol,lc_h,lc_bmin,
+      COMMON /lstar_cache/ lc_key,lc_dth,lc_dsfac,lc_gfac,lc_tol,lc_h,
+     & lc_bmin,
      & lc_bfoot,lc_flx,lc_pool,
      & lc_nphi,lc_jmax,lc_nline,lc_npool,lc_valid,lc_idx,
      & lc_li,lc_lj,lc_off,lc_n,lc_kmin,lc_nflx
