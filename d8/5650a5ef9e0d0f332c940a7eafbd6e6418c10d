@@ -1,0 +1,26 @@
+source/onera_desp_lib.f
+  s_6ab9036464ac97::t_0841bd3d172a92 1598
+source/lstar_cache.inc
+  s_6ab9036464ac97::t_0841bd3d172a92 22,26-30,44,49-50
+source/lstar_cached.f
+  s_6ab9036464ac97::t_7b8338154ae463 268-269,271,276,288-292,295,298-300,302-303,674,705-706,708
+  s_6ab9036464ac97::t_0841bd3d172a92 114,159-160,162,165,188-189,204,287,446,703
+source/drift_loss_cone.f
+  s_6ab9036464ac97::t_0841bd3d172a92 259
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d85650a5ef9e0d0f332c940a7eafbd6e6418c10d",
+  "prompts": {},
+  "sessions": {
+    "s_6ab9036464ac97": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2e10662-07f6-402f-ac00-29a57ceaccff",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sahil Jhawar <sahil.jhawar448@gmail.com>"
+    }
+  }
+}
