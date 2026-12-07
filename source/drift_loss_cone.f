@@ -256,7 +256,7 @@ c
 c
 c     field lines cached for another field are dropped here
       IF (k_ext.EQ.13 .OR. k_ext.EQ.14 .OR. kint.EQ.4) CALL lc_reset
-      CALL lc_select(iyearsat,idoy,UT,opt,maginput,lstar_tol)
+      CALL lc_select(iyearsat,idoy,UT,opt,maginput,lstar_tol,1)
 c
       CALL drift_loss_cone_opt(xGEO,stop_alt,dlc_tol,
      &     alpha_blc_eq,alpha_dlc_eq,alpha_blc_loc,alpha_dlc_loc,

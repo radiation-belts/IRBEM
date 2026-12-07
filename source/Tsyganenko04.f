@@ -171,8 +171,55 @@ C
 C
       DATA A0_A,A0_S0,A0_X0 /34.586D0,1.1960D0,3.4397D0/   !   SHUE ET AL. PARAMETERS
       DATA DSIG /0.005D0/, RH0,RH2 /7.5D0,-5.2D0/
+C
+C   TERMS THAT DEPEND ON THE INPUT PARAMETERS ONLY: KEPT FROM THE LAST CALL
+C   WITH THE SAME PDYN, DST AND W1-W6 (A IS ALWAYS THAT OF T04_S)
+      DIMENSION PRMC(8)
+      SAVE PRMC,KPRMC,XAPPAC,DXS1C,DXS2C,DC,XK1C,XK2C,SCSYC,SCASC,
+     *  TAMP1C,TAMP2C,ASRCC,APRCC,AR11C,AR21C
+      DATA KPRMC /0/
 c
-      XAPPA=(PDYN/2.)**A(23)   !  OVERALL SCALING PARAMETER
+      IF (KPRMC.EQ.0 .OR. .NOT.(PDYN.EQ.PRMC(1) .AND. DST.EQ.PRMC(2)
+     *    .AND. W1.EQ.PRMC(3) .AND. W2.EQ.PRMC(4) .AND. W3.EQ.PRMC(5)
+     *    .AND. W4.EQ.PRMC(6) .AND. W5.EQ.PRMC(7) .AND. W6.EQ.PRMC(8)))
+     *    THEN
+        KPRMC=1
+        PRMC(1)=PDYN
+        PRMC(2)=DST
+        PRMC(3)=W1
+        PRMC(4)=W2
+        PRMC(5)=W3
+        PRMC(6)=W4
+        PRMC(7)=W5
+        PRMC(8)=W6
+        XAPPAC=(PDYN/2.)**A(23)
+        DSTT=-20.D0
+        IF (DST.LT.DSTT) DSTT=DST
+        ZNAM=DABS(DSTT)**0.37
+        DXS1C=A(24)-A(25)/ZNAM
+        DXS2C=A(26)-A(27)/ZNAM
+        DC=A(36)*DEXP(-W1/A(37))  +A(69)
+        ZNAM=DABS(DST)
+        IF (DST.GE.-20.D0) ZNAM=20.D0
+        XK1C=A(32)*(ZNAM/20.D0)**A(33)
+        XK2C=A(34)*(ZNAM/20.D0)**A(35)
+        SCSYC=A(28)*(20.D0/ZNAM)**A(29) *XAPPAC
+        SCASC=A(30)*(20.D0/ZNAM)**A(31) *XAPPAC
+        DLP1=(PDYN/2.D0)**A(21)
+        DLP2=(PDYN/2.D0)**A(22)
+        TAMP1C=A(2)+A(3)*DLP1+A(4)*A(39)*W1/DSQRT(W1**2+A(39)**2)
+     *    +A(5)*DST
+        TAMP2C=A(6)+A(7)*DLP2+A(8)*A(40)*W2/DSQRT(W2**2+A(40)**2)
+     *    +A(9)*DST
+        ASRCC=A(10)+A(11)*A(41)*W3/DSQRT(W3**2+A(41)**2)
+     *    +A(12)*DST
+        APRCC=A(13)+A(14)*A(42)*W4/DSQRT(W4**2+A(42)**2)
+     *    +A(15)*DST
+        AR11C=A(16)+A(17)*A(43)*W5/DSQRT(W5**2+A(43)**2)
+        AR21C=A(18)+A(19)*A(44)*W6/DSQRT(W6**2+A(44)**2)
+      ENDIF
+c
+      XAPPA=XAPPAC   !  OVERALL SCALING PARAMETER
       RH0=7.5D0                  !  TAIL HINGING DISTANCE
 c
       G=  35.0D0                 !  TAIL WARPING PARAMETER
@@ -246,12 +293,9 @@ C
       ENDIF                                              !  DONE
 
       IF (IOPGEN.EQ.0.OR.IOPGEN.EQ.2) THEN
-          DSTT=-20.D0
-          IF (DST.LT.DSTT) DSTT=DST
-          ZNAM=DABS(DSTT)**0.37
-         DXSHIFT1=A(24)-A(25)/ZNAM
-         DXSHIFT2=A(26)-A(27)/ZNAM
-         D=A(36)*DEXP(-W1/A(37))  +A(69)
+         DXSHIFT1=DXS1C
+         DXSHIFT2=DXS2C
+         D=DC
          DELTADY=4.7D0
 
          CALL DEFORMED_04 (IOPT,PS,XX,YY,ZZ,                !  TAIL FIELD (THREE MODES)
@@ -267,10 +311,8 @@ C
 
       IF (IOPGEN.EQ.0.OR.IOPGEN.EQ.3) THEN
 
-          ZNAM=DABS(DST)
-          IF (DST.GE.-20.D0) ZNAM=20.D0
-          XKAPPA1=A(32)*(ZNAM/20.D0)**A(33)
-          XKAPPA2=A(34)*(ZNAM/20.D0)**A(35)
+          XKAPPA1=XK1C
+          XKAPPA2=XK2C
 
          CALL BIRK_TOT_04 (IOPB,PS,XX,YY,ZZ,BXR11,BYR11,BZR11,BXR12,
      *   BYR12,BZR12,BXR21,BYR21,BZR21,BXR22,BYR22,BZR22)    !   BIRKELAND FIELD (TWO MODES FOR R1 AND TWO MODES FOR R2)
@@ -286,10 +328,8 @@ C
       IF (IOPGEN.EQ.0.OR.IOPGEN.EQ.4) THEN
          PHI=A(38)
 
-          ZNAM=DABS(DST)
-          IF (DST.GE.-20.D0) ZNAM=20.D0
-          SC_SY=A(28)*(20.D0/ZNAM)**A(29) *XAPPA    !
-          SC_AS=A(30)*(20.D0/ZNAM)**A(31) *XAPPA    !  MULTIPLICATION  BY XAPPA IS MADE IN ORDER TO MAKE THE SRC AND PRC
+          SC_SY=SCSYC                               !
+          SC_AS=SCASC                               !  MULTIPLICATION  BY XAPPA IS MADE IN ORDER TO MAKE THE SRC AND PRC
                                                     !     SCALING COMPLETELY INDEPENDENT OF THE GENERAL SCALING DUE TO THE
 C                                                         MAGNETOPAUSE COMPRESSION/EXPANSION                             !
 C
@@ -321,17 +361,12 @@ C-----------------------------------------------------------
 C
 C    NOW, ADD UP ALL THE COMPONENTS:
 c
-      DLP1=(PDYN/2.D0)**A(21)
-      DLP2=(PDYN/2.D0)**A(22)
-
-      TAMP1=A(2)+A(3)*DLP1+A(4)*A(39)*W1/DSQRT(W1**2+A(39)**2)+A(5)*DST
-      TAMP2=A(6)+A(7)*DLP2+A(8)*A(40)*W2/DSQRT(W2**2+A(40)**2)+A(9)*DST
-      A_SRC=A(10)+A(11)*A(41)*W3/DSQRT(W3**2+A(41)**2)
-     *  +A(12)*DST
-      A_PRC=A(13)+A(14)*A(42)*W4/DSQRT(W4**2+A(42)**2)
-     *  +A(15)*DST
-      A_R11=A(16)+A(17)*A(43)*W5/DSQRT(W5**2+A(43)**2)
-      A_R21=A(18)+A(19)*A(44)*W6/DSQRT(W6**2+A(44)**2)
+      TAMP1=TAMP1C
+      TAMP2=TAMP2C
+      A_SRC=ASRCC
+      A_PRC=APRCC
+      A_R11=AR11C
+      A_R21=AR21C
 
       BBX=A(1)*BXCF+TAMP1*BXT1+TAMP2*BXT2+A_SRC*BXSRC+A_PRC*BXPRC
      * +A_R11*BXR11+A_R21*BXR21+A(20)*HXIMF
@@ -1089,13 +1124,19 @@ C - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 C
          IMPLICIT  REAL * 8  (A - H, O - Z)
 C
-         DIMENSION A(60)
+         DIMENSION A(60),SZR(5),CZR(5)
 C
          DHX=0.D0
          DHY=0.D0
          DHZ=0.D0
 
          L=0
+C
+         DO 1 K=1,5
+         RR=1.D0/A(55+K)
+         SZR(K)=DSIN(Z*RR)
+         CZR(K)=DCOS(Z*RR)
+  1      CONTINUE
 C
          DO 2 I=1,5
          RP=1.D0/A(50+I)
@@ -1104,8 +1145,8 @@ C
 C
          DO 2 K=1,5
          RR=1.D0/A(55+K)
-         SZRK=DSIN(Z*RR)
-         CZRK=DCOS(Z*RR)
+         SZRK=SZR(K)
+         CZRK=CZR(K)
          SQPR=DSQRT(RP**2+RR**2)
          EPR=DEXP(X*SQPR)
 C
@@ -1510,9 +1551,15 @@ c
 c  RETURNS FIELD COMPONENTS FOR A DEFORMED_04 CONICAL CURRENT SYSTEM, FITTED TO A BIOSAVART FIELD
 c    BY SIM_14.FOR.  HERE ONLY THE NORTHERN CONE IS TAKEN INTO ACCOUNT.
 c
-
+c  The deformation R_S, THETA_S (see RTS_R_04) is needed at (R,THETA)
+c  and at the four neighbours of the numerical derivatives. Its radial
+c  and angular factors are computed once for each of the three radii
+c  and three angles. Index -1, 0, +1: R-DR, R, R+DR or THETA-DT, ...
+c
       IMPLICIT REAL*8 (A-H,O-Z)
       DIMENSION A(31)
+      DIMENSION F0(-1:1),F1(-1:1),F2(-1:1),G1(-1:1),G2(-1:1),G3(-1:1)
+      DIMENSION C1(-1:1),C2(-1:1),S1(-1:1),S2(-1:1),S3(-1:1),T(-1:1)
 
       COMMON /DTHETA/ DTHETA
       COMMON /MODENUM/ M
@@ -1527,10 +1574,24 @@ c
       THETA=DATAN2(RHO,Z)
       PHI=DATAN2(Y,X)
 C
+      CALL RTS_R_04(A,R-DR,F0(-1),F1(-1),F2(-1),G1(-1),G2(-1),G3(-1))
+      CALL RTS_R_04(A,R,F0(0),F1(0),F2(0),G1(0),G2(0),G3(0))
+      CALL RTS_R_04(A,R+DR,F0(1),F1(1),F2(1),G1(1),G2(1),G3(1))
+      T(-1)=THETA-DT
+      T(0)=THETA
+      T(1)=THETA+DT
+      DO 1 K=-1,1
+        C1(K)=DCOS(T(K))
+        C2(K)=DCOS(2.D0*T(K))
+        S1(K)=DSIN(T(K))
+        S2(K)=DSIN(2.D0*T(K))
+        S3(K)=DSIN(3.D0*T(K))
+  1   CONTINUE
+C
 C   MAKE THE DEFORMATION OF COORDINATES:
 C
-       RS=R_S_04(A,R,THETA)
-       THETAS=THETA_S_04(A,R,THETA)
+       RS=F0(0)+F1(0)*C1(0)+F2(0)*C2(0)
+       THETAS=T(0)+G1(0)*S1(0)+G2(0)*S2(0)+G3(0)*S3(0)
        PHIS=PHI
 C
 C   CALCULATE FIELD COMPONENTS AT THE NEW POSITION (ASTERISKED):
@@ -1541,14 +1602,16 @@ C   NOW TRANSFORM B{R,T,F}_AST BY THE DEFORMATION TENSOR:
 C
 C      FIRST OF ALL, FIND THE DERIVATIVES:
 C
-       DRSDR=(R_S_04(A,R+DR,THETA)-R_S_04(A,R-DR,THETA))/(2.D0*DR)
-       DRSDT=(R_S_04(A,R,THETA+DT)-R_S_04(A,R,THETA-DT))/(2.D0*DT)
-       DTSDR=(THETA_S_04(A,R+DR,THETA)-THETA_S_04(A,R-DR,THETA))/
-     &(2.D0*DR)
-       DTSDT=(THETA_S_04(A,R,THETA+DT)-THETA_S_04(A,R,THETA-DT))/
-     &(2.D0*DT)
+       DRSDR=((F0(1)+F1(1)*C1(0)+F2(1)*C2(0))
+     &       -(F0(-1)+F1(-1)*C1(0)+F2(-1)*C2(0)))/(2.D0*DR)
+       DRSDT=((F0(0)+F1(0)*C1(1)+F2(0)*C2(1))
+     &       -(F0(0)+F1(0)*C1(-1)+F2(0)*C2(-1)))/(2.D0*DT)
+       DTSDR=((T(0)+G1(1)*S1(0)+G2(1)*S2(0)+G3(1)*S3(0))
+     &       -(T(0)+G1(-1)*S1(0)+G2(-1)*S2(0)+G3(-1)*S3(0)))/(2.D0*DR)
+       DTSDT=((T(1)+G1(0)*S1(1)+G2(0)*S2(1)+G3(0)*S3(1))
+     &       -(T(-1)+G1(0)*S1(-1)+G2(0)*S2(-1)+G3(0)*S3(-1)))/(2.D0*DT)
 
-       STSST=DSIN(THETAS)/DSIN(THETA)
+       STSST=DSIN(THETAS)/S1(0)
        RSR=RS/R
 
        BR     =-RSR/R*STSST*BTAST*DRSDT
@@ -1570,31 +1633,26 @@ C
        END
 C
 C=====================================================================================
-      DOUBLE PRECISION FUNCTION R_S_04(A,R,THETA)
+C  Radial factors of the deformation of ONE_CONE_04:
+C    R_S     = F0 + F1*COS(THETA) + F2*COS(2*THETA)
+C    THETA_S = THETA + G1*SIN(THETA) + G2*SIN(2*THETA) + G3*SIN(3*THETA)
+C  (formerly the functions R_S_04 and THETA_S_04)
+C
+      SUBROUTINE RTS_R_04(A,R,F0,F1,F2,G1,G2,G3)
       IMPLICIT REAL*8 (A-H,O-Z)
       DIMENSION A(31)
 C
-      R_S_04=R+A(2)/R+A(3)*R/DSQRT(R**2+A(11)**2)+A(4)*R/
+      F0=R+A(2)/R+A(3)*R/DSQRT(R**2+A(11)**2)+A(4)*R/
      *(R**2+A(12)**2)
-     *+(A(5)+A(6)/R+A(7)*R/DSQRT(R**2+A(13)**2)+A(8)*R/
-     *(R**2+A(14)**2))*DCOS(THETA)
-     *+(A(9)*R/DSQRT(R**2+A(15)**2)+A(10)*R/(R**2+A(16)**2)**2)
-     * *DCOS(2.D0*THETA)
+      F1=A(5)+A(6)/R+A(7)*R/DSQRT(R**2+A(13)**2)+A(8)*R/
+     *(R**2+A(14)**2)
+      F2=A(9)*R/DSQRT(R**2+A(15)**2)+A(10)*R/(R**2+A(16)**2)**2
 C
-      RETURN
-      END
-C
-C-----------------------------------------------------------------------------
-C
-      DOUBLE PRECISION FUNCTION THETA_S_04(A,R,THETA)
-      IMPLICIT REAL*8 (A-H,O-Z)
-      DIMENSION A(31)
-c
-      THETA_S_04=THETA+(A(17)+A(18)/R+A(19)/R**2
-     *                +A(20)*R/DSQRT(R**2+A(27)**2))*DSIN(THETA)
-     * +(A(21)+A(22)*R/DSQRT(R**2+A(28)**2)
-     *                +A(23)*R/(R**2+A(29)**2))*DSIN(2.D0*THETA)
-     * +(A(24)+A(25)/R+A(26)*R/(R**2+A(30)**2))*DSIN(3.D0*THETA)
+      G1=A(17)+A(18)/R+A(19)/R**2
+     *                +A(20)*R/DSQRT(R**2+A(27)**2)
+      G2=A(21)+A(22)*R/DSQRT(R**2+A(28)**2)
+     *                +A(23)*R/(R**2+A(29)**2)
+      G3=A(24)+A(25)/R+A(26)*R/(R**2+A(30)**2)
 C
       RETURN
       END
@@ -1681,8 +1739,26 @@ C
 C
          SUBROUTINE BIRK_SHL_04 (A,PS,X_SC,X,Y,Z,BX,BY,BZ)
 C
+C   SHIELDING FIELD OF THE BIRKELAND CURRENTS, SEE SHL_SUM_04
+C
          IMPLICIT  REAL * 8  (A - H, O - Z)
          DIMENSION A(86)
+         CALL SHL_SUM_04 (A,PS,X_SC,1.D0,X,Y,Z,BX,BY,BZ)
+         RETURN
+         END
+C
+C-----------------------------------------------------------------------
+C Shielding field of BIRK_SHL_04 (FAC=1) and RC_SHIELD_04: two sums of
+C 36 terms. Every sine, cosine and exponential in a term depends on only
+C one or two of the summation indices, so each is computed once here
+C instead of in every term. The terms and the order in which they are
+C added are those of the original routines.
+C-----------------------------------------------------------------------
+         SUBROUTINE SHL_SUM_04 (A,PS,X_SC,FAC,X,Y,Z,BX,BY,BZ)
+C
+         IMPLICIT  REAL * 8  (A - H, O - Z)
+         DIMENSION A(86)
+         DIMENSION CY(3,2),SY(3,2),CZ(3,2),SZ(3,2)
 C
          CPS=DCOS(PS)
          SPS=DSIN(PS)
@@ -1702,6 +1778,22 @@ C
          X2=X*CT2-Z*ST2
          Z2=X*ST2+Z*CT2
 C
+C   INDEX 1: SCALES P (Y) AND R (Z) OF THE 1ST SUM, 2: Q AND S OF THE 2ND
+         DO 6 I=1,3
+             P=A(72+I)
+             Q=A(78+I)
+             CY(I,1)=DCOS(Y/P)
+             CY(I,2)=DCOS(Y/Q)
+             SY(I,1)=DSIN(Y/P)
+             SY(I,2)=DSIN(Y/Q)
+             R=A(75+I)
+             S=A(81+I)
+             SZ(I,1)=DSIN(Z1/R)
+             CZ(I,2)=DCOS(Z2/S)
+             CZ(I,1)=DCOS(Z1/R)
+             SZ(I,2)=DSIN(Z2/S)
+  6      CONTINUE
+C
          L=0
          GX=0.D0
          GY=0.D0
@@ -1709,93 +1801,55 @@ C
 C
          DO 1 M=1,2     !    M=1 IS FOR THE 1ST SUM ("PERP." SYMMETRY)
 C                          AND M=2 IS FOR THE SECOND SUM ("PARALL." SYMMETRY)
+             IF (M.EQ.1) THEN
+                 TF=CPS
+                 CT=CT1
+                 ST=ST1
+             ELSE
+                 TF=S3PS
+                 CT=CT2
+                 ST=ST2
+             ENDIF
              DO 2 I=1,3
-                  P=A(72+I)
-                  Q=A(78+I)
-                  CYPI=DCOS(Y/P)
-                  CYQI=DCOS(Y/Q)
-                  SYPI=DSIN(Y/P)
-                  SYQI=DSIN(Y/Q)
-C
                 DO 3 K=1,3
-                   R=A(75+K)
-                   S=A(81+K)
-                   SZRK=DSIN(Z1/R)
-                   CZSK=DCOS(Z2/S)
-                   CZRK=DCOS(Z1/R)
-                   SZSK=DSIN(Z2/S)
-                     SQPR=DSQRT(1.D0/P**2+1.D0/R**2)
-                     SQQS=DSQRT(1.D0/Q**2+1.D0/S**2)
-                        EPR=DEXP(X1*SQPR)
-                        EQS=DEXP(X2*SQQS)
-C
-                  DO 4 N=1,2  ! N=1 IS FOR THE FIRST PART OF EACH COEFFICIENT
-C                                AND N=2 IS FOR THE SECOND ONE
-
-                    DO 5 NN=1,2 !   NN = 1,2 FURTHER SPLITS THE COEFFICIENTS INTO 2 PARTS,
-C                                         TO TAKE INTO ACCOUNT THE SCALE FACTOR DEPENDENCE
-
                     IF (M.EQ.1) THEN
-                         FX=-SQPR*EPR*CYPI*SZRK
-                         FY=EPR*SYPI*SZRK/P
-                         FZ=-EPR*CYPI*CZRK/R
-                       IF (N.EQ.1) THEN
-                         IF (NN.EQ.1) THEN
-                          HX=FX
-                          HY=FY
-                          HZ=FZ
-                         ELSE
-                          HX=FX*X_SC
-                          HY=FY*X_SC
-                          HZ=FZ*X_SC
-                         ENDIF
-                       ELSE
-                         IF (NN.EQ.1) THEN
-                          HX=FX*CPS
-                          HY=FY*CPS
-                          HZ=FZ*CPS
-                         ELSE
-                          HX=FX*CPS*X_SC
-                          HY=FY*CPS*X_SC
-                          HZ=FZ*CPS*X_SC
-                         ENDIF
+                         P=A(72+I)
+                         R=A(75+K)
+                         SQPR=DSQRT(1.D0/P**2+1.D0/R**2)
+                         EPR=DEXP(X1*SQPR)
+                         FX=-SQPR*EPR*CY(I,1)*SZ(K,1)  *FAC
+                         FY=EPR*SY(I,1)*SZ(K,1)/P   *FAC
+                         FZ=-EPR*CY(I,1)*CZ(K,1)/R  *FAC
+                    ELSE
+                         Q=A(78+I)
+                         S=A(81+K)
+                         SQQS=DSQRT(1.D0/Q**2+1.D0/S**2)
+                         EQS=DEXP(X2*SQQS)
+                         FX=-SPS*SQQS*EQS*CY(I,2)*CZ(K,2)  *FAC
+                         FY=SPS/Q*EQS*SY(I,2)*CZ(K,2)   *FAC
+                         FZ=SPS/S*EQS*CY(I,2)*SZ(K,2)   *FAC
+                    ENDIF
+C
+C   N=2 ADDS THE TILT FACTOR, NN=2 THE SCALE FACTOR X_SC
+                  DO 4 N=1,2
+                    DO 5 NN=1,2
+                         HX=FX
+                         HY=FY
+                         HZ=FZ
+                       IF (N.EQ.2) THEN
+                         HX=HX*TF
+                         HY=HY*TF
+                         HZ=HZ*TF
                        ENDIF
-
-                     ELSE                            !   M.EQ.2
-                         FX=-SPS*SQQS*EQS*CYQI*CZSK
-                         FY=SPS/Q*EQS*SYQI*CZSK
-                         FZ=SPS/S*EQS*CYQI*SZSK
-                       IF (N.EQ.1) THEN
-                        IF (NN.EQ.1) THEN
-                          HX=FX
-                          HY=FY
-                          HZ=FZ
-                        ELSE
-                          HX=FX*X_SC
-                          HY=FY*X_SC
-                          HZ=FZ*X_SC
-                        ENDIF
-                       ELSE
-                        IF (NN.EQ.1) THEN
-                         HX=FX*S3PS
-                         HY=FY*S3PS
-                         HZ=FZ*S3PS
-                        ELSE
-                         HX=FX*S3PS*X_SC
-                         HY=FY*S3PS*X_SC
-                         HZ=FZ*S3PS*X_SC
-                        ENDIF
+                       IF (NN.EQ.2) THEN
+                         HX=HX*X_SC
+                         HY=HY*X_SC
+                         HZ=HZ*X_SC
                        ENDIF
-                  ENDIF
        L=L+1
 
-       IF (M.EQ.1) THEN
-       HXR=HX*CT1+HZ*ST1
-       HZR=-HX*ST1+HZ*CT1
-       ELSE
-       HXR=HX*CT2+HZ*ST2
-       HZR=-HX*ST2+HZ*CT2
-       ENDIF
+       HXR=HX*CT+HZ*ST
+       HZR=-HX*ST+HZ*CT
 
        GX=GX+HXR*A(L)
        GY=GY+HY *A(L)
@@ -1812,7 +1866,6 @@ C                                         TO TAKE INTO ACCOUNT THE SCALE FACTOR 
 
       RETURN
       END
-
 C
 C************************************************************************************
 C
@@ -2578,139 +2631,15 @@ C
 C
          SUBROUTINE RC_SHIELD_04 (A,PS,X_SC,X,Y,Z,BX,BY,BZ)
 C
+C   SHIELDING FIELD OF THE RING CURRENT, SEE SHL_SUM_04
+C
        IMPLICIT  REAL * 8  (A - H, O - Z)
          DIMENSION A(86)
 C
          FAC_SC=(X_SC+1.D0)**3
-C
-         CPS=DCOS(PS)
-         SPS=DSIN(PS)
-
-         S3PS=2.D0*CPS
-C
-         PST1=PS*A(85)
-         PST2=PS*A(86)
-
-         ST1=DSIN(PST1)
-         CT1=DCOS(PST1)
-         ST2=DSIN(PST2)
-         CT2=DCOS(PST2)
-
-         X1=X*CT1-Z*ST1
-         Z1=X*ST1+Z*CT1
-         X2=X*CT2-Z*ST2
-         Z2=X*ST2+Z*CT2
-C
-         L=0
-         GX=0.D0
-         GY=0.D0
-         GZ=0.D0
-C
-         DO 1 M=1,2     !    M=1 IS FOR THE 1ST SUM ("PERP." SYMMETRY)
-C                          AND M=2 IS FOR THE SECOND SUM ("PARALL." SYMMETRY)
-             DO 2 I=1,3
-                  P=A(72+I)
-                  Q=A(78+I)
-                  CYPI=DCOS(Y/P)
-                  CYQI=DCOS(Y/Q)
-                  SYPI=DSIN(Y/P)
-                  SYQI=DSIN(Y/Q)
-C
-                DO 3 K=1,3
-                   R=A(75+K)
-                   S=A(81+K)
-                   SZRK=DSIN(Z1/R)
-                   CZSK=DCOS(Z2/S)
-                   CZRK=DCOS(Z1/R)
-                   SZSK=DSIN(Z2/S)
-                     SQPR=DSQRT(1.D0/P**2+1.D0/R**2)
-                     SQQS=DSQRT(1.D0/Q**2+1.D0/S**2)
-                        EPR=DEXP(X1*SQPR)
-                        EQS=DEXP(X2*SQQS)
-C
-                  DO 4 N=1,2  ! N=1 IS FOR THE FIRST PART OF EACH COEFFICIENT
-C                                AND N=2 IS FOR THE SECOND ONE
-
-                    DO 5 NN=1,2 !   NN = 1,2 FURTHER SPLITS THE COEFFICIENTS INTO 2 PARTS,
-C                                         TO TAKE INTO ACCOUNT THE SCALE FACTOR DEPENDENCE
-
-                    IF (M.EQ.1) THEN
-                         FX=-SQPR*EPR*CYPI*SZRK  *FAC_SC
-                         FY=EPR*SYPI*SZRK/P   *FAC_SC
-                         FZ=-EPR*CYPI*CZRK/R  *FAC_SC
-                       IF (N.EQ.1) THEN
-                         IF (NN.EQ.1) THEN
-                          HX=FX
-                          HY=FY
-                          HZ=FZ
-                         ELSE
-                          HX=FX*X_SC
-                          HY=FY*X_SC
-                          HZ=FZ*X_SC
-                         ENDIF
-                       ELSE
-                         IF (NN.EQ.1) THEN
-                          HX=FX*CPS
-                          HY=FY*CPS
-                          HZ=FZ*CPS
-                         ELSE
-                          HX=FX*CPS*X_SC
-                          HY=FY*CPS*X_SC
-                          HZ=FZ*CPS*X_SC
-                         ENDIF
-                       ENDIF
-
-                     ELSE                            !   M.EQ.2
-                         FX=-SPS*SQQS*EQS*CYQI*CZSK  *FAC_SC
-                         FY=SPS/Q*EQS*SYQI*CZSK   *FAC_SC
-                         FZ=SPS/S*EQS*CYQI*SZSK   *FAC_SC
-                       IF (N.EQ.1) THEN
-                        IF (NN.EQ.1) THEN
-                          HX=FX
-                          HY=FY
-                          HZ=FZ
-                        ELSE
-                          HX=FX*X_SC
-                          HY=FY*X_SC
-                          HZ=FZ*X_SC
-                        ENDIF
-                       ELSE
-                        IF (NN.EQ.1) THEN
-                         HX=FX*S3PS
-                         HY=FY*S3PS
-                         HZ=FZ*S3PS
-                        ELSE
-                         HX=FX*S3PS*X_SC
-                         HY=FY*S3PS*X_SC
-                         HZ=FZ*S3PS*X_SC
-                        ENDIF
-                       ENDIF
-                  ENDIF
-       L=L+1
-
-       IF (M.EQ.1) THEN
-       HXR=HX*CT1+HZ*ST1
-       HZR=-HX*ST1+HZ*CT1
-       ELSE
-       HXR=HX*CT2+HZ*ST2
-       HZR=-HX*ST2+HZ*CT2
-       ENDIF
-
-       GX=GX+HXR*A(L)
-       GY=GY+HY *A(L)
-  5    GZ=GZ+HZR*A(L)
-
-  4   CONTINUE
-  3   CONTINUE
-  2   CONTINUE
-  1   CONTINUE
-
-      BX=GX
-      BY=GY
-      BZ=GZ
-
-      RETURN
-      END
+         CALL SHL_SUM_04 (A,PS,X_SC,FAC_SC,X,Y,Z,BX,BY,BZ)
+         RETURN
+         END
 C
 c===========================================================================
 c
