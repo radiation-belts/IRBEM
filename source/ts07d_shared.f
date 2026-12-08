@@ -1218,15 +1218,15 @@ c
       XKAPPA=XKAPPA1        !  FORWARDED IN BIR1N2SY_TS07D
       X_SC=XKAPPA1-1.1D0    !  FORWARDED IN BIRSH_SY_TS07D
 
-      CALL BIR1N2SY_TS07D (1,1,PS,X,Y,Z,FX11,FY11,FZ11)           !  REGION 1, MODE 1
-      CALL BIRSH_SY_TS07D (SH11,PS,X_SC,X,Y,Z,HX11,HY11,HZ11)
+      CALL BIR1N2SY_TS07D (1,PS,X,Y,Z,FX11,FY11,FZ11,           !  REGION 1, MODES 1 AND 2
+     *  FX12,FY12,FZ12)
+      CALL BIRSH_SY_TS07D (SH11,1,PS,X_SC,X,Y,Z,HX11,HY11,HZ11)
 
       BX11=FX11+HX11
       BY11=FY11+HY11
       BZ11=FZ11+HZ11
 
-      CALL BIR1N2SY_TS07D (1,2,PS,X,Y,Z,FX12,FY12,FZ12)           !  REGION 1, MODE 2
-      CALL BIRSH_SY_TS07D (SH12,PS,X_SC,X,Y,Z,HX12,HY12,HZ12)
+      CALL BIRSH_SY_TS07D (SH12,2,PS,X_SC,X,Y,Z,HX12,HY12,HZ12)
 
       BX12=FX12+HX12
       BY12=FY12+HY12
@@ -1235,15 +1235,15 @@ c
       XKAPPA=XKAPPA2        !  FORWARDED IN BIR1N2SY_TS07D
       X_SC=XKAPPA2-1.0D0    !  FORWARDED IN BIRSH_SY_TS07D
 
-      CALL BIR1N2SY_TS07D (2,1,PS,X,Y,Z,FX21,FY21,FZ21)           !  REGION 2, MODE 1
-      CALL BIRSH_SY_TS07D (SH21,PS,X_SC,X,Y,Z,HX21,HY21,HZ21)
+      CALL BIR1N2SY_TS07D (2,PS,X,Y,Z,FX21,FY21,FZ21,           !  REGION 2, MODES 1 AND 2
+     *  FX22,FY22,FZ22)
+      CALL BIRSH_SY_TS07D (SH21,3,PS,X_SC,X,Y,Z,HX21,HY21,HZ21)
 
       BX21=FX21+HX21
       BY21=FY21+HY21
       BZ21=FZ21+HZ21
 
-      CALL BIR1N2SY_TS07D (2,2,PS,X,Y,Z,FX22,FY22,FZ22)           !  REGION 2, MODE 2
-      CALL BIRSH_SY_TS07D (SH22,PS,X_SC,X,Y,Z,HX22,HY22,HZ22)
+      CALL BIRSH_SY_TS07D (SH22,4,PS,X_SC,X,Y,Z,HX22,HY22,HZ22)
 
       BX22=FX22+HX22
       BY22=FY22+HY22
@@ -1254,7 +1254,7 @@ c
 C
 c %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 c
-      SUBROUTINE BIR1N2SY_TS07D (NUMB,MODE,PS,X,Y,Z,BX,BY,BZ)        !   SEE NB# 6, P.60 and NB#7, P.35-...
+      SUBROUTINE BIR1N2SY_TS07D (NUMB,PS,X,Y,Z,BX1,BY1,BZ1,BX2,BY2,BZ2)        !   SEE NB# 6, P.60 and NB#7, P.35-...
 C
 C   THIS CODE IS VERY SIMILAR TO BIRK_1N2_2017, BUT IT IS FOR THE "SYMMETRICAL" MODE, IN WHICH J_parallel
 C     IS A SYMMETRIC (EVEN) FUNCTION OF Ygsm
@@ -1266,6 +1266,8 @@ C   INPUT:  NUMB=1 (2) FOR REGION 1 (2) CURRENTS
 C           MODE=1 YIELDS SIMPLE SINUSOIDAL MLT VARIATION, WITH MAXIMUM CURRENT AT DAWN/DUSK MERIDIAN
 C     WHILE MODE=2 YIELDS THE SECOND HARMONIC.
 C
+C   BOTH MODES ARE RETURNED (BX1,BY1,BZ1 AND BX2,BY2,BZ2): THE DEFORMATION OF THE
+C   COORDINATES DOES NOT DEPEND ON THE MODE, SO IT IS COMPUTED ONCE FOR THE TWO.
 C
       IMPLICIT REAL*8 (A-H,O-Z)
       DIMENSION A11(31),A12(31),A21(31),A22(31)
@@ -1317,7 +1319,6 @@ C
       B=0.5
       RHO_0=7.0
 
-      M=MODE
       IF (NUMB.EQ.1) THEN
           DPHI=0.055D0
           DTHETA=0.06D0
@@ -1363,6 +1364,8 @@ C
       XS= RHO*CPHICS
       ZS=-RHO*SPHICS
 
+      DO 1 MODE=1,2
+      M=MODE
       IF (NUMB.EQ.1) THEN
         IF (MODE.EQ.1) CALL TWOCONSS_TS07D (A11,XS,Ysc,ZS,BXS,BYAS,BZS)
         IF (MODE.EQ.2) CALL TWOCONSS_TS07D (A12,XS,Ysc,ZS,BXS,BYAS,BZS)
@@ -1378,9 +1381,16 @@ C
       BPHI_S=(BPHIAS-RHO*(BYAS*DPHISDY+BRHOAS*DPHISRHO)) *XKAPPA
       BY_S=BYAS*DPHISPHI                                 *XKAPPA
 
-      BX=BRHO_S*CPHIC-BPHI_S*SPHIC
-      BY=BY_S
-      BZ=-BRHO_S*SPHIC-BPHI_S*CPHIC
+      IF (MODE.EQ.1) THEN
+        BX1=BRHO_S*CPHIC-BPHI_S*SPHIC
+        BY1=BY_S
+        BZ1=-BRHO_S*SPHIC-BPHI_S*CPHIC
+      ELSE
+        BX2=BRHO_S*CPHIC-BPHI_S*SPHIC
+        BY2=BY_S
+        BZ2=-BRHO_S*SPHIC-BPHI_S*CPHIC
+      ENDIF
+ 1    CONTINUE
 
       RETURN
       END
@@ -1430,31 +1440,73 @@ C
 c
 C@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
 C
-         SUBROUTINE BIRSH_SY_TS07D (A,PS,X_SC,X,Y,Z,BX,BY,BZ)
+         SUBROUTINE BIRSH_SY_TS07D (A,ISET,PS,X_SC,X,Y,Z,BX,BY,BZ)
 C
 C   THIS S/R IS QUITE SIMILAR TO BIRK_SHL, BUT IT IS FOR THE SYMMETRIC MODE OF BIRKELAND CURRENT FIELD
 C     AND FOR THAT REASON THE FIELD COMPONENTS HAVE A DIFFERENT KIND OF SYMMETRY WITH RESPECT TO Y_gsm
 C
+C   ISET (1 TO 4) NUMBERS THE COEFFICIENT SET A: THE SINES AND COSINES OF THE TILT ANGLES
+C   PS*A(85) AND PS*A(86) OF EACH SET ARE KEPT UNTIL PS CHANGES. THE SINES, COSINES AND
+C   EXPONENTIALS OF THE HARMONICS ARE COMPUTED ONCE EACH (THE LOOPS COMPUTED THEM FOR EVERY
+C   COMBINATION OF P,Q AND R,S, AND IN BOTH SUMS); THE SUMS ARE THE SAME AS BEFORE.
+C
          IMPLICIT  REAL * 8  (A - H, O - Z)
          DIMENSION A(86)
+         DIMENSION PSO(4),ST1O(4),CT1O(4),ST2O(4),CT2O(4)
+         DIMENSION CYPI(3),SYPI(3),CYQI(3),SYQI(3)
+         DIMENSION SZRK(3),CZRK(3),SZSK(3),CZSK(3)
+         DIMENSION SQPR(3,3),SQQS(3,3),EPR(3,3),EQS(3,3)
+         SAVE PSO,ST1O,CT1O,ST2O,CT2O
+         DATA PSO /4*1.D30/
 C
-         CPS=DCOS(PS)
-         SPS=DSIN(PS)
+         CALL TILT_SINCOS(PS,SPS,CPS)
 
          S3PS=2.D0*CPS
 C
-         PST1=PS*A(85)
-         PST2=PS*A(86)
-
-         ST1=DSIN(PST1)
-         CT1=DCOS(PST1)
-         ST2=DSIN(PST2)
-         CT2=DCOS(PST2)
+         IF (PS.NE.PSO(ISET)) THEN
+            PST1=PS*A(85)
+            PST2=PS*A(86)
+            ST1O(ISET)=DSIN(PST1)
+            CT1O(ISET)=DCOS(PST1)
+            ST2O(ISET)=DSIN(PST2)
+            CT2O(ISET)=DCOS(PST2)
+            PSO(ISET)=PS
+         ENDIF
+         ST1=ST1O(ISET)
+         CT1=CT1O(ISET)
+         ST2=ST2O(ISET)
+         CT2=CT2O(ISET)
 
          X1=X*CT1-Z*ST1
          Z1=X*ST1+Z*CT1
          X2=X*CT2-Z*ST2
          Z2=X*ST2+Z*CT2
+C
+         DO 6 I=1,3
+            P=A(72+I)
+            Q=A(78+I)
+            CYPI(I)=DCOS(Y/P)
+            CYQI(I)=DCOS(Y/Q)
+            SYPI(I)=DSIN(Y/P)
+            SYQI(I)=DSIN(Y/Q)
+            R=A(75+I)
+            S=A(81+I)
+            SZRK(I)=DSIN(Z1/R)
+            CZSK(I)=DCOS(Z2/S)
+            CZRK(I)=DCOS(Z1/R)
+            SZSK(I)=DSIN(Z2/S)
+  6      CONTINUE
+         DO 7 I=1,3
+            P=A(72+I)
+            Q=A(78+I)
+            DO 7 K=1,3
+               R=A(75+K)
+               S=A(81+K)
+               SQPR(I,K)=DSQRT(1.D0/P**2+1.D0/R**2)
+               SQQS(I,K)=DSQRT(1.D0/Q**2+1.D0/S**2)
+               EPR(I,K)=DEXP(X1*SQPR(I,K))
+               EQS(I,K)=DEXP(X2*SQQS(I,K))
+  7      CONTINUE
 C
          L=0
          GX=0.D0
@@ -1466,22 +1518,20 @@ C                          AND M=2 IS FOR THE SECOND SUM ("PARALL." SYMMETRY)
              DO 2 I=1,3
                   P=A(72+I)
                   Q=A(78+I)
-                  CYPI=DCOS(Y/P)
-                  CYQI=DCOS(Y/Q)
-                  SYPI=DSIN(Y/P)
-                  SYQI=DSIN(Y/Q)
 C
                 DO 3 K=1,3
                    R=A(75+K)
                    S=A(81+K)
-                   SZRK=DSIN(Z1/R)
-                   CZSK=DCOS(Z2/S)
-                   CZRK=DCOS(Z1/R)
-                   SZSK=DSIN(Z2/S)
-                     SQPR=DSQRT(1.D0/P**2+1.D0/R**2)
-                     SQQS=DSQRT(1.D0/Q**2+1.D0/S**2)
-                        EPR=DEXP(X1*SQPR)
-                        EQS=DEXP(X2*SQQS)
+C
+                    IF (M.EQ.1) THEN
+                         FX= SQPR(I,K)*EPR(I,K)*SYPI(I)*SZRK(K)
+                         FY=EPR(I,K)*CYPI(I)*SZRK(K)/P
+                         FZ= EPR(I,K)*SYPI(I)*CZRK(K)/R
+                    ELSE
+                         FX= SPS*SQQS(I,K)*EQS(I,K)*SYQI(I)*CZSK(K)
+                         FY= SPS/Q*EQS(I,K)*CYQI(I)*CZSK(K)
+                         FZ=-SPS/S*EQS(I,K)*SYQI(I)*SZSK(K)
+                    ENDIF
 C
                   DO 4 N=1,2  ! N=1 IS FOR THE FIRST PART OF EACH COEFFICIENT
 C                                AND N=2 IS FOR THE SECOND ONE
@@ -1490,9 +1540,6 @@ C                                AND N=2 IS FOR THE SECOND ONE
 C                                         TO TAKE INTO ACCOUNT THE SCALE FACTOR DEPENDENCE
 
                     IF (M.EQ.1) THEN
-                         FX= SQPR*EPR*SYPI*SZRK
-                         FY=EPR*CYPI*SZRK/P
-                         FZ= EPR*SYPI*CZRK/R
                        IF (N.EQ.1) THEN
                          IF (NN.EQ.1) THEN
                           HX=FX
@@ -1516,9 +1563,6 @@ C                                         TO TAKE INTO ACCOUNT THE SCALE FACTOR 
                        ENDIF
 
                      ELSE                            !   M.EQ.2
-                         FX= SPS*SQQS*EQS*SYQI*CZSK
-                         FY= SPS/Q*EQS*CYQI*CZSK
-                         FZ=-SPS/S*EQS*SYQI*SZSK
                        IF (N.EQ.1) THEN
                         IF (NN.EQ.1) THEN
                           HX=FX
