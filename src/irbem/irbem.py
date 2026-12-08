@@ -23,6 +23,8 @@ from typing import Literal, NamedTuple, Optional
 import dateutil.parser
 import numpy as np
 
+from irbem.ts07d import ensure_ts07d_days, ts07d_data_dir
+
 if typing.TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
@@ -71,8 +73,13 @@ EXT_MODELS = [
     "T04",
     "A00",
     "T07",
-    "MT",
+    "T07_2017",
+    "T89B",
 ]
+"""Names of the external field models; the index is IRBEM's kext code. "T07" and "T07_2017" are the 2015 and
+July 2017 versions of TS07D, "T89B" is T89 with the Boberg extension."""
+
+_TS07D_KEXT = (13, 14)
 
 # Coordinate system identifiers (the IRBEM "sysaxes" argument).
 IRBEM_SYSAXIS_GDZ = 0
@@ -476,7 +483,9 @@ class MagFields:
             lib_path (str | Path, optional): The path to the IRBEM shared library file.
                                                 Defaults to DEFAULT_LIBIRBEM_PATH.
             kext (int | str, optional): The code for the external magnetic field model. Can be an integer
-                                        (e.g., 5 for OPQ77) or a string (e.g., 'T96'). Defaults to 5 (OPQ77).
+                                        (e.g., 5 for OPQ77) or a string (e.g., 'T96'), see `EXT_MODELS`.
+                                        Defaults to 5 (OPQ77). For TS07D ('T07', 'T07_2017') the data
+                                        files are downloaded when needed, see `irbem.ts07d`.
             sysaxes (int, optional): The coordinate system for input positions.
                                      0 for GEI/GEO (default), 1 for GSE, 2 for GSM. Defaults to 0.
             options (IrbemOptions | None, optional): The IRBEM-LIB options to use.
@@ -497,14 +506,15 @@ class MagFields:
             try:
                 self.kext = ctypes.c_int(EXT_MODELS.index(kext))
             except ValueError as err:
-                msg = (
-                    "Incorrect external model selected. Valid models are 'None', 'MF75',"
-                    "'TS87', 'TL87', 'T89', 'OPQ77', 'OPD88', 'T96', 'OM97'"
-                    "'T01', 'T04', 'A00'"
-                )
+                msg = f"Incorrect external model selected. Valid models are {', '.join(EXT_MODELS)}."
                 raise ValueError(msg) from err
         else:
             self.kext = ctypes.c_int(kext)
+
+        # TS07D reads its data files from TS07_DATA_PATH (default ~/.irbem/ts07d); the days that are
+        # needed are downloaded when the times are known, see _ensure_ts07d.
+        if self.kext.value in _TS07D_KEXT:
+            ts07d_data_dir()
 
         self.sysaxes = ctypes.c_int(sysaxes)
 
@@ -1108,6 +1118,11 @@ class MagFields:
             )
         return _lcds_search(self, time, alpha_eq_deg, maginput, search_params)
 
+    def _ensure_ts07d(self, times: Sequence[datetime]) -> None:
+        """Downloads the TS07D coefficients of the days of ``times`` if TS07D is selected and they are missing."""
+        if self.kext.value in _TS07D_KEXT:
+            ensure_ts07d_days({t.date() for t in times})
+
     def _prep_time_pos(
         self,
         time: datetime | str | pd.Timestamp,
@@ -1127,6 +1142,7 @@ class MagFields:
         else:
             time_dt = dateutil.parser.parse(time)
 
+        self._ensure_ts07d([time_dt])
         c_iyear = ctypes.c_int(time_dt.year)
         c_idoy = ctypes.c_int(time_dt.timetuple().tm_yday)
         c_ut = ctypes.c_double(3600 * time_dt.hour + 60 * time_dt.minute + time_dt.second)  # Seconds of day
@@ -1181,6 +1197,8 @@ class MagFields:
         else:
             time = typing.cast("Sequence[str]", time)
             time_dt = [dateutil.parser.parse(t) for t in time]
+
+        self._ensure_ts07d(time_dt)
 
         # C arrays are statically defined with the following procedure.
         # There are a few ways of doing this...

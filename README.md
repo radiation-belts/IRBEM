@@ -20,7 +20,8 @@ upstream it:
    the IDL, MATLAB, Excel and original Python wrappers, the examples, the
    Sphinx documentation, the Windows build files, `README.install` and the
    TS07D data download script were removed on 2026-11-30 (installation
-   instructions are below);
+   instructions are below; the Python package downloads the TS07D data
+   itself, see "TS07D data");
  - replaces the Python wrapper with the one developed in
    [EL_PASO](https://github.com/GFZ/EL_PASO) (`src/irbem/`);
  - packages everything as the `irbem-elpaso` Python distribution (imported
@@ -114,6 +115,36 @@ out = mag.make_lstar(
     {"Kp": 40.0},
 )
 print(out.lm, out.mlt)
+```
+
+#### External field models
+
+`kext` takes the index or the name in `irbem.EXT_MODELS`: `"None"`, `"MF75"`,
+`"TS87"`, `"TL87"`, `"T89"`, `"OPQ77"`, `"OPD88"`, `"T96"`, `"OM97"`, `"T01"`,
+`"T01S"`, `"T04"`, `"A00"`, `"T07"` (TS07D, 2015 version), `"T07_2017"` (TS07D,
+July 2017 version) and `"T89B"` (T89 with the Boberg extension). Code 14 was
+named `"MT"` before, but it has always been TS07D 2017.
+
+#### TS07D data
+
+TS07D (`"T07"`, `"T07_2017"`) reads its coefficients, one file per 5 minutes,
+and its tail parameters from the directory in the environment variable
+`TS07_DATA_PATH` (subdirectories `Coeffs/` and `TAIL_PAR/`). If the variable is
+not set, it is set to `~/.irbem/ts07d`. The days that a calculation needs are
+downloaded the first time they are used, in parallel with a progress bar. These
+are the files of the original IRBEM setup script, from the Van Allen Probes
+Science Gateway. They cover 2007-01-01 to 2017-03-31; for other days TS07D
+returns NaN, with a warning. A day is about 200 kB to download and 2.3 MB on disk.
+
+Calls that take one time at a time (`make_lstar_shell_splitting`) download one
+day per call. Fetch a longer period in advance:
+
+```python
+from datetime import date
+
+import irbem
+
+irbem.download_ts07d(date(2015, 3, 1), date(2015, 3, 31))
 ```
 
 #### L\* calculation

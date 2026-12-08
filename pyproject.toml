@@ -15,6 +15,7 @@ maintainers = [{ name = "GFZ Helmholtz Centre for Geosciences" }]
 dependencies = [
     "numpy>=1.24",
     "python-dateutil>=2.8",
+    "richpool>=0.2.1",
 ]
 classifiers = [
     "Programming Language :: Python :: 3",
@@ -62,3 +63,4 @@ include = ["src/**/*.py", "tests/**/*.py"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["network: downloads data from the internet; runs only if IRBEM_NETWORK_TESTS=1"]
