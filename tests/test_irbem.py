@@ -6,6 +6,7 @@
 
 Reference case: T89, Kp=40, 600 km altitude, 60N 50E, 2015-02-02T06:12:43. Lm and XJ differ
 by about 0.1% from the original IRBEM values; XJ agrees with an integration at 0.001 RE step to 1e-5.
+Lm and XJ are those of the default L* tolerance (1e-3), within 2e-6 of their values at tolerance 1e-6.
 """
 
 from datetime import datetime
@@ -51,10 +52,10 @@ def test_ntime_max_is_positive(t89: irbem.MagFields) -> None:
 def test_make_lstar_single(t89: irbem.MagFields) -> None:
     """A single point matches the reference values."""
     out = t89.make_lstar(TIME, POSITION, MAGINPUT)
-    np.testing.assert_allclose(out.lm, [3.5634525216958752], rtol=1e-6)
+    np.testing.assert_allclose(out.lm, [3.563456389284356], rtol=1e-6)
     np.testing.assert_allclose(out.blocal, [42271.43059990003], rtol=1e-6)
     np.testing.assert_allclose(out.bmin, [626.2258956611914], rtol=1e-6)
-    np.testing.assert_allclose(out.xj, [7.030766510927287], rtol=1e-6)
+    np.testing.assert_allclose(out.xj, [7.030777072540584], rtol=1e-6)
     np.testing.assert_allclose(out.mlt, [10.170297893176182], rtol=1e-6)
 
 
@@ -66,7 +67,7 @@ def test_make_lstar_array_and_string_time(t89: irbem.MagFields) -> None:
     }
     maginput: dict[irbem.MagInputKeys, np.typing.NDArray[np.number]] = {"Kp": np.full(n, 40.0)}
     out = t89.make_lstar(n * ["2015-02-02T06:12:43"], position, maginput)
-    np.testing.assert_allclose(out.lm, n * [3.5634525216958752], rtol=1e-6)
+    np.testing.assert_allclose(out.lm, n * [3.563456389284356], rtol=1e-6)
 
 
 def test_coords_round_trip() -> None:

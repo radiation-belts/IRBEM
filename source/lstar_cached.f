@@ -550,21 +550,65 @@ C-----------------------------------------------------------------------
       END
 C
 C-----------------------------------------------------------------------
-C K(Bm) and dK/dBm for samples f(i1:i2) at spacing h, with B linear in
+C K(Bm) and dK/dBm for refined samples f(i1:i2) at spacing h, with the
+C coarse samples at multiples of LC_NREF.
+C Where sqrt(Bm-B) is smooth over a coarse step, that is where Bm-B is
+C positive at its ends and middle and varies by at most KQ times its
+C smallest value there, the step is integrated with Simpson's rule on
+C these three samples. Elsewhere, near the mirror points, where the
+C square root has its singular derivative, B is taken as linear between
+C the refined samples and the square root integrated exactly (lc_ksum).
+C-----------------------------------------------------------------------
+      SUBROUTINE lc_kint(f,i1,i2,h,Bm,K,dK)
+      IMPLICIT NONE
+      INCLUDE 'lstar_cache.inc'
+      REAL*8 KQ
+      PARAMETER (KQ=2.D0)
+      INTEGER*4 i1,i2,c,c1,c2,rs
+      REAL*8 f(0:*),h,Bm,K,dK,d0,d1,d2,dmin,g0,g1,g2
+      K = 0.D0
+      dK = 0.D0
+      c1 = ((i1+LC_NREF-1)/LC_NREF)*LC_NREF
+      c2 = (i2/LC_NREF)*LC_NREF
+      rs = i1
+      DO c = c1,c2-LC_NREF,LC_NREF
+        d0 = Bm-f(c)
+        d1 = Bm-f(c+LC_NREF/2)
+        d2 = Bm-f(c+LC_NREF)
+        dmin = MIN(d0,d1,d2)
+        IF (dmin.GT.0.D0 .AND. MAX(d0,d1,d2)-dmin.LE.KQ*dmin) THEN
+          IF (c.GT.rs) CALL lc_ksum(f,rs,c,Bm,K,dK)
+          g0 = SQRT(d0)
+          g1 = SQRT(d1)
+          g2 = SQRT(d2)
+C in the units of lc_ksum: K/(h*2/3) and dK/h
+          K = K+(g0+4.D0*g1+g2)*(LC_NREF/4)
+          dK = dK+(1.D0/g0+4.D0/g1+1.D0/g2)*(LC_NREF/12.D0)
+          rs = c+LC_NREF
+        ENDIF
+      ENDDO
+      IF (i2.GT.rs) CALL lc_ksum(f,rs,i2,Bm,K,dK)
+      K = K*h*2.D0/3.D0
+      dK = dK*h
+      END
+C
+C-----------------------------------------------------------------------
+C Adds to K and dK the sums of lc_kint over f(i1:i2), with B linear in
 C each interval (exact integral of the square root). The square roots
 C and the terms of the intervals inside the well are computed in blocks,
 C in loops without branches that the compiler can vectorise; the terms
 C are then added in order, and the ends of the well done one by one.
 C-----------------------------------------------------------------------
-      SUBROUTINE lc_kint(f,i1,i2,h,Bm,K,dK)
+      SUBROUTINE lc_ksum(f,i1,i2,Bm,K,dK)
       IMPLICIT NONE
       INTEGER*4 NB
       PARAMETER (NB=256)
       INTEGER*4 i1,i2,i,j,m
-      REAL*8 f(0:*),h,Bm,K,dK,w
+      REAL*8 f(0:*),Bm,K,dK,w,sk,sd
       REAL*8 d(0:NB),u(0:NB),tk(NB),td(NB)
-      K = 0.D0
-      dK = 0.D0
+C (sums in local variables: the compiler keeps them in registers)
+      sk = 0.D0
+      sd = 0.D0
       DO j = i1,i2-1,NB
         m = MIN(NB,i2-j)
 !GCC$ vector
@@ -580,21 +624,21 @@ C both ends inside (B<Bm); used only where that holds
         ENDDO
         DO i = 1,m
           IF (d(i).GT.0.D0 .AND. d(i-1).GT.0.D0) THEN
-            K = K+tk(i)
-            dK = dK+td(i)
+            sk = sk+tk(i)
+            sd = sd+td(i)
           ELSE IF (d(i).GT.0.D0) THEN
             w = d(i)/(d(i)-d(i-1))
-            K = K+w*u(i)
-            dK = dK+w/u(i)
+            sk = sk+w*u(i)
+            sd = sd+w/u(i)
           ELSE IF (d(i-1).GT.0.D0) THEN
             w = d(i-1)/(d(i-1)-d(i))
-            K = K+w*u(i-1)
-            dK = dK+w/u(i-1)
+            sk = sk+w*u(i-1)
+            sd = sd+w/u(i-1)
           ENDIF
         ENDDO
       ENDDO
-      K = K*h*2.D0/3.D0
-      dK = dK*h
+      K = K+sk
+      dK = dK+sd
       END
 C
 C-----------------------------------------------------------------------
