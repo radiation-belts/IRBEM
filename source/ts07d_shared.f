@@ -1020,7 +1020,7 @@ C
          CHZ=dcosh(Z*AKN)
          SHZ=dsinh(Z*AKN)
 C
-         CALL BESSJJ_TS07D(14,AKNR, AJM) !!! get all n in one call
+         CALL BESSJ14_TS07D(AKNR, AJM) !!! all orders in one call
          DO 3 m=1,14
             AJMD(m)=AJM(m-1)-m*AJM(m)*AKNRI
  3       CONTINUE
@@ -1116,6 +1116,75 @@ c     Apply Jn(-x) = (-1)^n * Jn(x)
       endif
 
       return
+      END
+C
+C==========================================================================
+C
+      SUBROUTINE BESSJ14_TS07D(X,AJM)
+C
+C   Bessel functions J0(X)..J14(X) for the shielding fields. For
+C   1.D-8 <= X <= 5 (the shielding fields have X = AK*RHO with AK < 0.13),
+C   J13 and J14 come from their power series and the lower orders from the
+C   downward recurrence J(m-1) = (2m/X)*J(m) - J(m+1), which is stable for
+C   the Bessel functions. This replaces Miller's algorithm (BESSJJ_TS07D),
+C   whose recurrence starts at order 36 with an arbitrary value and is
+C   normalised at the end, with rescaling against overflow, in a quarter of
+C   the time (20 instead of 89 ns on an Apple M1). Other X are left to
+C   BESSJJ_TS07D. Against 40 digit values, the largest error of J0..J14 for
+C   1E-8 <= X <= 5 is 2.2E-15 of the largest of them (6E-16 with Miller's
+C   algorithm).
+C
+C   The series S(n) = sum over k of (-X*X/4)**k*n!/(k!*(n+k)!) is evaluated
+C   by Horner's rule with NT=14 terms after the first: at X=5 the first
+C   omitted term is 1E-18 of the sum.
+C
+      IMPLICIT REAL*8 (A-H,O-Z)
+      PARAMETER (NT=14)
+      DIMENSION AJM(0:14)
+      DIMENSION C13(NT),C14(NT)
+      LOGICAL INIT
+      SAVE C13,C14,F13,F14,INIT
+      DATA INIT /.FALSE./
+C
+      IF (.NOT.INIT) THEN
+         DO 1 K=1,NT
+            C13(K)=1.D0/DBLE(K*(13+K))
+            C14(K)=1.D0/DBLE(K*(14+K))
+ 1       CONTINUE
+         F13=1.D0
+         DO 2 K=2,13
+            F13=F13*DBLE(K)
+ 2       CONTINUE
+         F14=1.D0/(F13*14.D0)
+         F13=1.D0/F13
+         INIT=.TRUE.
+      ENDIF
+C
+      IF (X.LT.1.D-8.OR.X.GT.5.D0) THEN
+         CALL BESSJJ_TS07D(14,X,AJM)
+         RETURN
+      ENDIF
+C
+      H=0.5D0*X
+      Q=-H*H
+      S13=1.D0
+      S14=1.D0
+      DO 3 K=NT,1,-1
+         S13=1.D0+Q*C13(K)*S13
+         S14=1.D0+Q*C14(K)*S14
+ 3    CONTINUE
+      H2=H*H
+      H4=H2*H2
+      H8=H4*H4
+      P13=H8*H4*H
+      AJM(13)=P13*F13*S13
+      AJM(14)=P13*H*F14*S14
+C
+      TOX=2.D0/X
+      DO 4 M=13,1,-1
+         AJM(M-1)=M*TOX*AJM(M)-AJM(M+1)
+ 4    CONTINUE
+      RETURN
       END
 c
 c%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
