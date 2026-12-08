@@ -852,12 +852,15 @@ C-----------------------------------------------------------------------
 C Mirror field x on line (i,j) for invariant K0; Bm0 is the first guess.
 C ibif=1: bifurcated. ok=0: open line, or mirror point below the traced
 C part (then is=-1 in lc_side).
+C Newton's method, safeguarded by bisection. It converges quadratically,
+C so it stops once a step is below eps (relative): the error of x is
+C then of order eps**2, far below what L* and the mirror points need.
 C-----------------------------------------------------------------------
       SUBROUTINE lc_solve(i,j,Bm0,K0,x,ibif,ok)
       IMPLICIT NONE
       INCLUDE 'lstar_cache.inc'
       INTEGER*4 i,j,ok,l,it,io,ibif,lc_wells
-      REAL*8 Bm0,K0,a,b,x,xn,K,dK
+      REAL*8 Bm0,K0,a,b,x,xn,K,dK,eps
       ok = 0
       CALL lc_line(i,j,l)
       IF (lc_n(l).EQ.0) RETURN
@@ -868,6 +871,7 @@ C-----------------------------------------------------------------------
         b = lc_bfoot(l)
         CALL lc_kline(l,b,K,dK)
         IF (K.LT.K0) RETURN
+        eps = MIN(1.D-2*lc_tol,1.D-5)
         x = Bm0
         IF (x.LE.a .OR. x.GE.b) x = 0.5D0*(a+MIN(b,2.D0*a))
         DO it = 1,60
@@ -880,9 +884,12 @@ C-----------------------------------------------------------------------
           xn = 0.5D0*(a+b)
           IF (dK.GT.0.D0) THEN
             xn = x-(K-K0)/dK
+C converged, even if x is (to rounding) the root and xn so at the end
+C of the bracket, which bisection would move away from again
+            IF (ABS(xn-x).LT.eps*x) GOTO 20
             IF (xn.LE.a .OR. xn.GE.b) xn = 0.5D0*(a+b)
           ENDIF
-          IF (ABS(xn-x).LT.1.D-9*x) GOTO 20
+          IF (ABS(xn-x).LT.eps*x) GOTO 20
           x = xn
         ENDDO
 20      CONTINUE
