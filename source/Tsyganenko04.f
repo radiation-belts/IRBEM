@@ -983,7 +983,7 @@ C                                                                  AND EXCLUDED 
 
       CALL TAILDISK_04(D0SC1,DELTADX1,DELTADY,XSC1,YSC1,
      &ZSC1,FX1,FY1,FZ1)
-      CALL SHLCAR5X5_04(A1,X,Y,Z,DXSHIFT1,HX1,HY1,HZ1)
+      CALL SHLCAR5X5_04(1,A1,X,Y,Z,DXSHIFT1,HX1,HY1,HZ1)
 
       BX1=FX1+HX1
       BY1=FY1+HY1
@@ -1003,7 +1003,7 @@ C                                                                  AND EXCLUDED 
 
       CALL TAILDISK_04(D0SC2,DELTADX2,DELTADY,XSC2,YSC2,
      &ZSC2,FX2,FY2,FZ2)
-      CALL SHLCAR5X5_04(A2,X,Y,Z,DXSHIFT2,HX2,HY2,HZ2)
+      CALL SHLCAR5X5_04(2,A2,X,Y,Z,DXSHIFT2,HX2,HY2,HZ2)
 
       BX2=FX2+HX2
       BY2=FY2+HY2
@@ -1112,7 +1112,7 @@ C
 C THIS CODE RETURNS THE SHIELDING FIELD REPRESENTED BY  5x5=25 "CARTESIAN"
 C    HARMONICS
 C
-         SUBROUTINE  SHLCAR5X5_04(A,X,Y,Z,DSHIFT,HX,HY,HZ)
+         SUBROUTINE  SHLCAR5X5_04(ID,A,X,Y,Z,DSHIFT,HX,HY,HZ)
 C
 C - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 C  The NLIN coefficients are the amplitudes of the "cartesian"
@@ -1120,47 +1120,63 @@ c    harmonics (A(1)-A(NLIN).
 c  The NNP nonlinear parameters (A(NLIN+1)-A(NTOT) are the scales Pi and Ri
 C   entering the arguments of exponents, sines, and cosines in each of the
 C   NLIN "Cartesian" harmonics
+C
+C  ID (1 or 2) names the coefficient set A (tail modes 1 and 2).  The
+C  factors of a harmonic that do not depend on the position (its
+C  amplitude A(L-1)+A(L)*DSHIFT and the scales) are combined into one
+C  weight per harmonic and component, and kept until DSHIFT changes.
 C - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 C
          IMPLICIT  REAL * 8  (A - H, O - Z)
 C
-         DIMENSION A(60),SZR(5),CZR(5)
+         DIMENSION A(60),SZR(5),CZR(5),SYP(5),CYP(5)
+C   Kept between calls: DSHIFT of the last call, inverse scales of Y
+C   and Z, coefficients of X in the exponents, weights of the harmonics
+         DIMENSION DSO(2),RP(5,2),RR(5,2),SQ(5,5,2)
+         DIMENSION WX(5,5,2),WY(5,5,2),WZ(5,5,2)
+         SAVE DSO,RP,RR,SQ,WX,WY,WZ
+         DATA DSO/2*1.D30/
+C
+         IF (DSHIFT.NE.DSO(ID)) THEN
+           DSO(ID)=DSHIFT
+           DO 3 I=1,5
+             RP(I,ID)=1.D0/A(50+I)
+             RR(I,ID)=1.D0/A(55+I)
+  3        CONTINUE
+           L=0
+           DO 4 I=1,5
+             DO 5 K=1,5
+               L=L+2
+               COEF=A(L-1)+A(L)*DSHIFT
+               SQPR=DSQRT(RP(I,ID)**2+RR(K,ID)**2)
+               SQ(K,I,ID)=SQPR
+               WX(K,I,ID)=-COEF*SQPR
+               WY(K,I,ID)=COEF*RP(I,ID)
+               WZ(K,I,ID)=-COEF*RR(K,ID)
+  5          CONTINUE
+  4        CONTINUE
+         ENDIF
+C
+         DO 1 K=1,5
+         SZR(K)=DSIN(Z*RR(K,ID))
+         CZR(K)=DCOS(Z*RR(K,ID))
+         SYP(K)=DSIN(Y*RP(K,ID))
+         CYP(K)=DCOS(Y*RP(K,ID))
+  1      CONTINUE
+C
+C   HARMONIC (I,K):  DBX=-SQPR*EPR*CYP*SZR,  DBY=RP*EPR*SYP*SZR,
+C                    DBZ=-RR*EPR*CYP*CZR
 C
          DHX=0.D0
          DHY=0.D0
          DHZ=0.D0
-
-         L=0
-C
-         DO 1 K=1,5
-         RR=1.D0/A(55+K)
-         SZR(K)=DSIN(Z*RR)
-         CZR(K)=DCOS(Z*RR)
-  1      CONTINUE
 C
          DO 2 I=1,5
-         RP=1.D0/A(50+I)
-         CYPI=DCOS(Y*RP)
-         SYPI=DSIN(Y*RP)
-C
          DO 2 K=1,5
-         RR=1.D0/A(55+K)
-         SZRK=SZR(K)
-         CZRK=CZR(K)
-         SQPR=DSQRT(RP**2+RR**2)
-         EPR=DEXP(X*SQPR)
-C
-         DBX=-SQPR*EPR*CYPI*SZRK
-         DBY= RP*EPR*SYPI*SZRK
-         DBZ=-RR*EPR*CYPI*CZRK
-
-         L=L+2
-         COEF=A(L-1)+A(L)*DSHIFT
-
-         DHX=DHX+COEF*DBX
-         DHY=DHY+COEF*DBY
-         DHZ=DHZ+COEF*DBZ
-c
+         EPR=DEXP(X*SQ(K,I,ID))
+         DHX=DHX+WX(K,I,ID)*EPR*CYP(I)*SZR(K)
+         DHY=DHY+WY(K,I,ID)*EPR*SYP(I)*SZR(K)
+         DHZ=DHZ+WZ(K,I,ID)*EPR*CYP(I)*CZR(K)
   2      CONTINUE
 
          HX=DHX
@@ -1334,14 +1350,13 @@ C
 
       IF (IOPB.EQ.0.OR.IOPB.EQ.1) THEN
 
-      CALL BIRK_1N2_04 (1,1,PS,X,Y,Z,FX11,FY11,FZ11)           !  REGION 1, MODE 1
-      CALL BIRK_SHL_04 (SH11,PS,X_SC,X,Y,Z,HX11,HY11,HZ11)
+      CALL BIRK_1N2_04 (1,PS,X,Y,Z,FX11,FY11,FZ11,FX12,FY12,FZ12)  !  REGION 1, MODES 1 AND 2
+      CALL BIRK_SHL_04 (1,SH11,PS,X_SC,X,Y,Z,HX11,HY11,HZ11)
       BX11=FX11+HX11
       BY11=FY11+HY11
       BZ11=FZ11+HZ11
 
-      CALL BIRK_1N2_04 (1,2,PS,X,Y,Z,FX12,FY12,FZ12)           !  REGION 1, MODE 2
-      CALL BIRK_SHL_04 (SH12,PS,X_SC,X,Y,Z,HX12,HY12,HZ12)
+      CALL BIRK_SHL_04 (2,SH12,PS,X_SC,X,Y,Z,HX12,HY12,HZ12)
       BX12=FX12+HX12
       BY12=FY12+HY12
       BZ12=FZ12+HZ12
@@ -1353,14 +1368,13 @@ C
 
       IF (IOPB.EQ.0.OR.IOPB.EQ.2) THEN
 
-      CALL BIRK_1N2_04 (2,1,PS,X,Y,Z,FX21,FY21,FZ21)           !  REGION 2, MODE 1
-      CALL BIRK_SHL_04 (SH21,PS,X_SC,X,Y,Z,HX21,HY21,HZ21)
+      CALL BIRK_1N2_04 (2,PS,X,Y,Z,FX21,FY21,FZ21,FX22,FY22,FZ22)  !  REGION 2, MODES 1 AND 2
+      CALL BIRK_SHL_04 (3,SH21,PS,X_SC,X,Y,Z,HX21,HY21,HZ21)
       BX21=FX21+HX21
       BY21=FY21+HY21
       BZ21=FZ21+HZ21
 
-      CALL BIRK_1N2_04 (2,2,PS,X,Y,Z,FX22,FY22,FZ22)           !  REGION 2, MODE 2
-      CALL BIRK_SHL_04 (SH22,PS,X_SC,X,Y,Z,HX22,HY22,HZ22)
+      CALL BIRK_SHL_04 (4,SH22,PS,X_SC,X,Y,Z,HX22,HY22,HZ22)
       BX22=FX22+HX22
       BY22=FY22+HY22
       BZ22=FZ22+HZ22
@@ -1373,20 +1387,24 @@ C
 c %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 c
 c
-      SUBROUTINE BIRK_1N2_04 (NUMB,MODE,PS,X,Y,Z,BX,BY,BZ)
+      SUBROUTINE BIRK_1N2_04 (NUMB,PS,X,Y,Z,BX1,BY1,BZ1,BX2,BY2,BZ2)
 C
 C  CALCULATES COMPONENTS  OF REGION 1/2 FIELD IN SPHERICAL COORDS.  DERIVED FROM THE S/R DIPDEF2C (WHICH
 C    DOES THE SAME JOB, BUT INPUT/OUTPUT THERE WAS IN SPHERICAL COORDS, WHILE HERE WE USE CARTESIAN ONES)
 C
 C   INPUT:  NUMB=1 (2) FOR REGION 1 (2) CURRENTS
-C           MODE=1 YIELDS SIMPLE SINUSOIDAL MLT VARIATION, WITH MAXIMUM CURRENT AT DAWN/DUSK MERIDIAN
-C     WHILE MODE=2 YIELDS THE SECOND HARMONIC.
+C   OUTPUT: BX1,BY1,BZ1: MODE 1, SIMPLE SINUSOIDAL MLT VARIATION, WITH MAXIMUM CURRENT AT DAWN/DUSK MERIDIAN
+C           BX2,BY2,BZ2: MODE 2, THE SECOND HARMONIC.
 C
+C   Both modes are computed in one call, because they share the
+C   tilt-dependent deformation and the deformed position.
 C
       IMPLICIT REAL*8 (A-H,O-Z)
       DIMENSION A11(31),A12(31),A21(31),A22(31)
-      COMMON /MODENUM/ M
-      COMMON /DTHETA/ DTHETA
+      DIMENSION E11(4),E12(4),E21(4),E22(4)
+      DIMENSION BXS(2),BYAS(2),BZS(2),BX(2),BY(2),BZ(2)
+      LOGICAL FIRST
+      SAVE FIRST,E11,E12,E21,E22
 
       COMMON /DPHI_B_RHO0/ DPHI,B,RHO_0,XKAPPA ! THESE PARAMETERS CONTROL DAY-NIGHT ASYMMETRY OF F.A.C., AS FOLLOWS:
 
@@ -1399,7 +1417,10 @@ C              STOPS INCREASING
 C              ITS VALUE WAS ASSUMED FIXED, EQUAL TO 7.0.
 C  (4) XKAPPA: AN OVERALL SCALING FACTOR, WHICH CAN BE USED FOR CHANGING THE SIZE OF THE F.A.C. OVAL
 C
-      DATA BETA,RH,EPS/0.9D0,10.D0,3.D0/ ! parameters of the tilt-dependent deformation of the untilted F.A.C. field
+C  parameters of the tilt-dependent deformation of the untilted F.A.C. field;
+C  the exponent EPS=3 of the original code is written out below
+      DATA BETA,RH/0.9D0,10.D0/
+      DATA FIRST/.TRUE./
 
       DATA A11/.1618068350D0,-.1797957553D0,2.999642482D0,
      *-.9322708978D0,
@@ -1456,16 +1477,16 @@ C
       B=0.5D0
       RHO_0=7.0D0
 
-      M=MODE
-      IF (NUMB.EQ.1) THEN
-          DPHI=0.055D0
-          DTHETA=0.06D0
+      IF (FIRST) THEN  !  edges of the current layers, see CONE_EDGE_04
+        FIRST=.FALSE.
+        CALL CONE_EDGE_04 (A11(31),0.06D0,E11)
+        CALL CONE_EDGE_04 (A12(31),0.06D0,E12)
+        CALL CONE_EDGE_04 (A21(31),0.09D0,E21)
+        CALL CONE_EDGE_04 (A22(31),0.09D0,E22)
       ENDIF
 
-      IF (NUMB.EQ.2) THEN
-          DPHI=0.030D0
-          DTHETA=0.09D0
-      ENDIF
+      IF (NUMB.EQ.1) DPHI=0.055D0
+      IF (NUMB.EQ.2) DPHI=0.030D0
 
       Xsc=X*XKAPPA
       Ysc=Y*XKAPPA
@@ -1477,66 +1498,122 @@ C
 
       IF (Xsc.EQ.0.D0.AND.Zsc.EQ.0.D0) THEN
          PHI=0.D0
+         SPHIC=0.D0
+         CPHIC=1.D0
       ELSE
          PHI=DATAN2(-Zsc,Xsc)  !  FROM CARTESIAN TO CYLINDRICAL (RHO,PHI,Y)
+         SPHIC=-Zsc/RHO
+         CPHIC=Xsc/RHO  !  "C" means "CYLINDRICAL", TO DISTINGUISH FROM SPHERICAL PHI
       ENDIF
-
-      SPHIC=DSIN(PHI)
-      CPHIC=DCOS(PHI)  !  "C" means "CYLINDRICAL", TO DISTINGUISH FROM SPHERICAL PHI
 
       BRACK=DPHI+B*RHO2/(RHO2+1.D0)*(RHO**2-1.D0)/(RHO2+RHO**2)
       R1RH=(Rsc-1.D0)/RH
-      PSIAS=BETA*PS/(1.D0+R1RH**EPS)**(1.D0/EPS)
+      R1RH3=R1RH**3
+      ROOT3=(1.D0+R1RH3)**(1.D0/3.D0)
+      PSIAS=BETA*PS/ROOT3
+      FPS=BETA*PS*R1RH**2/(RH*Rsc*(1.D0+R1RH3)*ROOT3)
 
-      PHIS=PHI-BRACK*DSIN(PHI) -PSIAS
-      DPHISPHI=1.D0-BRACK*DCOS(PHI)
-      DPHISRHO=-2.D0*B*RHO2*RHO/(RHO2+RHO**2)**2 *DSIN(PHI)
-     *   +BETA*PS*R1RH**(EPS-1.D0)*RHO/(RH*Rsc*
-     *   (1.D0+R1RH**EPS)**(1.D0/EPS+1.D0))
-      DPHISDY= BETA*PS*R1RH**(EPS-1.D0)*Ysc/(RH*Rsc*
-     *   (1.D0+R1RH**EPS)**(1.D0/EPS+1.D0))
+      PHIS=PHI-BRACK*SPHIC -PSIAS
+      DPHISPHI=1.D0-BRACK*CPHIC
+      DPHISRHO=-2.D0*B*RHO2*RHO/(RHO2+RHO**2)**2 *SPHIC+FPS*RHO
+      DPHISDY= FPS*Ysc
 
       SPHICS=DSIN(PHIS)
       CPHICS=DCOS(PHIS)
 
       XS= RHO*CPHICS
       ZS=-RHO*SPHICS
+C
+C  Spherical coordinates of the deformed position (XS,Ysc,ZS). They are
+C  the same for both modes and, up to signs, for both cones.
+C
+      RHOC2=XS**2+Ysc**2
+      RHOC=DSQRT(RHOC2)
+      RC=DSQRT(RHOC2+ZS**2)
+      THETA=DATAN2(RHOC,ZS)
+      ST=RHOC/RC
+      CT=ZS/RC
+      SF=Ysc/RHOC
+      CF=XS/RHOC
 
       IF (NUMB.EQ.1) THEN
-        IF (MODE.EQ.1) CALL TWOCONES_04 (A11,XS,Ysc,ZS,BXS,BYAS,BZS)
-        IF (MODE.EQ.2) CALL TWOCONES_04 (A12,XS,Ysc,ZS,BXS,BYAS,BZS)
+        CALL TWOCONES_04 (A11,1,E11,RC,THETA,ST,CT,SF,CF,
+     *    BXS(1),BYAS(1),BZS(1))
+        CALL TWOCONES_04 (A12,2,E12,RC,THETA,ST,CT,SF,CF,
+     *    BXS(2),BYAS(2),BZS(2))
       ELSE
-        IF (MODE.EQ.1) CALL TWOCONES_04 (A21,XS,Ysc,ZS,BXS,BYAS,BZS)
-        IF (MODE.EQ.2) CALL TWOCONES_04 (A22,XS,Ysc,ZS,BXS,BYAS,BZS)
+        CALL TWOCONES_04 (A21,1,E21,RC,THETA,ST,CT,SF,CF,
+     *    BXS(1),BYAS(1),BZS(1))
+        CALL TWOCONES_04 (A22,2,E22,RC,THETA,ST,CT,SF,CF,
+     *    BXS(2),BYAS(2),BZS(2))
       ENDIF
 
-      BRHOAS=BXS*CPHICS-BZS*SPHICS
-      BPHIAS=-BXS*SPHICS-BZS*CPHICS
+      DO 1 MODE=1,2
+        BRHOAS=BXS(MODE)*CPHICS-BZS(MODE)*SPHICS
+        BPHIAS=-BXS(MODE)*SPHICS-BZS(MODE)*CPHICS
 
-      BRHO_S=BRHOAS*DPHISPHI                             *XKAPPA        ! SCALING
-      BPHI_S=(BPHIAS-RHO*(BYAS*DPHISDY+BRHOAS*DPHISRHO)) *XKAPPA
-      BY_S=BYAS*DPHISPHI                                 *XKAPPA
+        BRHO_S=BRHOAS*DPHISPHI                           *XKAPPA        ! SCALING
+        BPHI_S=(BPHIAS-RHO*(BYAS(MODE)*DPHISDY+BRHOAS*DPHISRHO))
+     *                                                   *XKAPPA
+        BY_S=BYAS(MODE)*DPHISPHI                         *XKAPPA
 
-      BX=BRHO_S*CPHIC-BPHI_S*SPHIC
-      BY=BY_S
-      BZ=-BRHO_S*SPHIC-BPHI_S*CPHIC
+        BX(MODE)=BRHO_S*CPHIC-BPHI_S*SPHIC
+        BY(MODE)=BY_S
+        BZ(MODE)=-BRHO_S*SPHIC-BPHI_S*CPHIC
+  1   CONTINUE
+
+      BX1=BX(1)
+      BY1=BY(1)
+      BZ1=BZ(1)
+      BX2=BX(2)
+      BY2=BY(2)
+      BZ2=BZ(2)
 
       RETURN
       END
 c
 C=========================================================================
 c
-      SUBROUTINE TWOCONES_04 (A,X,Y,Z,BX,BY,BZ)
+      SUBROUTINE CONE_EDGE_04 (THETA0,DT,E)
+C
+C   Edges of the current layer of a cone, used by FIALCOS_04:
+C   E(1), E(2): THETA0-DT and THETA0+DT;  E(3), E(4): tangents of half of
+C   these angles.  THETA0 IS THE ANGULAR HALF-WIDTH OF THE CONE, DT IS THE
+C   ANGULAR H.-W. OF THE CURRENT LAYER.  They are constants of the model.
+C
+      IMPLICIT REAL*8 (A-H,O-Z)
+      DIMENSION E(4)
+
+      E(1)=THETA0-DT
+      E(2)=THETA0+DT
+      E(3)=DTAN(E(1)*0.5D0)
+      E(4)=DTAN(E(2)*0.5D0)
+
+      RETURN
+      END
+c
+C=========================================================================
+c
+      SUBROUTINE TWOCONES_04 (A,M,E,R,THETA,ST,CT,SF,CF,BX,BY,BZ)
 C
 C   ADDS FIELDS FROM TWO CONES (NORTHERN AND SOUTHERN), WITH A PROPER SYMMETRY OF THE CURRENT AND FIELD,
 C     CORRESPONDING TO THE REGION 1 BIRKELAND CURRENTS.
 C
-
+C   INPUT: M: MODE NUMBER;  E: SEE CONE_EDGE_04;  R, THETA: SPHERICAL COORDINATES OF THE POSITION;
+C     ST, CT, SF, CF: SINE AND COSINE OF THETA AND OF PHI.
+C
+C   The southern cone is the northern one at (X,-Y,-Z): same R, with
+C   THETA -> PI-THETA and PHI -> -PHI.  The radial factors of the
+C   deformation depend on R only and are shared by both cones.
+C
       IMPLICIT REAL*8 (A-H,O-Z)
-      DIMENSION A(31)
+      DIMENSION A(31),E(4),FG(6),DFG(6)
+      DATA PI/3.141592653589793D0/
 
-      CALL ONE_CONE_04 (A,X,Y,Z,BXN,BYN,BZN)
-      CALL ONE_CONE_04 (A,X,-Y,-Z,BXS,BYS,BZS)
+      CALL RTS_R_04 (A,R,FG,DFG)
+      CALL ONE_CONE_04 (A,M,E,FG,DFG,R,THETA,ST,CT,SF,CF,BXN,BYN,BZN)
+      CALL ONE_CONE_04 (A,M,E,FG,DFG,R,PI-THETA,ST,-CT,-SF,CF,
+     *  BXS,BYS,BZS)
       BX=BXN-BXS
       BY=BYN+BYS
       BZ=BZN+BZS
@@ -1546,149 +1623,149 @@ C
 c
 C-------------------------------------------------------------------------
 C
-      SUBROUTINE ONE_CONE_04(A,X,Y,Z,BX,BY,BZ)
+      SUBROUTINE ONE_CONE_04(A,M,E,FG,DFG,R,THETA,S1,C1,SF,CF,BX,BY,BZ)
 c
 c  RETURNS FIELD COMPONENTS FOR A DEFORMED_04 CONICAL CURRENT SYSTEM, FITTED TO A BIOSAVART FIELD
 c    BY SIM_14.FOR.  HERE ONLY THE NORTHERN CONE IS TAKEN INTO ACCOUNT.
 c
-c  The deformation R_S, THETA_S (see RTS_R_04) is needed at (R,THETA)
-c  and at the four neighbours of the numerical derivatives. Its radial
-c  and angular factors are computed once for each of the three radii
-c  and three angles. Index -1, 0, +1: R-DR, R, R+DR or THETA-DT, ...
+c  INPUT: M: MODE NUMBER;  E: SEE CONE_EDGE_04;  FG, DFG: SEE RTS_R_04;
+c    R, THETA: SPHERICAL COORDINATES;  S1, C1, SF, CF: SINE AND COSINE OF THETA AND OF PHI.
+c
+c  The deformation is
+c    R_S     = F0 + F1*COS(THETA) + F2*COS(2*THETA)
+c    THETA_S = THETA + G1*SIN(THETA) + G2*SIN(2*THETA) + G3*SIN(3*THETA)
+c  with F0...G3 = FG(1...6), functions of R.  Its derivatives are
+c  analytic (the original code used central differences with a step
+c  of 1E-6).
 c
       IMPLICIT REAL*8 (A-H,O-Z)
-      DIMENSION A(31)
-      DIMENSION F0(-1:1),F1(-1:1),F2(-1:1),G1(-1:1),G2(-1:1),G3(-1:1)
-      DIMENSION C1(-1:1),C2(-1:1),S1(-1:1),S2(-1:1),S3(-1:1),T(-1:1)
-
-      COMMON /DTHETA/ DTHETA
-      COMMON /MODENUM/ M
-
-      DATA DR,DT/1.D-6,1.D-6/  !   JUST FOR NUMERICAL DIFFERENTIATION
-
-      THETA0=A(31)
-
-      RHO2=X**2+Y**2
-      RHO=DSQRT(RHO2)
-      R=DSQRT(RHO2+Z**2)
-      THETA=DATAN2(RHO,Z)
-      PHI=DATAN2(Y,X)
+      DIMENSION A(31),E(4),FG(6),DFG(6)
 C
-      CALL RTS_R_04(A,R-DR,F0(-1),F1(-1),F2(-1),G1(-1),G2(-1),G3(-1))
-      CALL RTS_R_04(A,R,F0(0),F1(0),F2(0),G1(0),G2(0),G3(0))
-      CALL RTS_R_04(A,R+DR,F0(1),F1(1),F2(1),G1(1),G2(1),G3(1))
-      T(-1)=THETA-DT
-      T(0)=THETA
-      T(1)=THETA+DT
-      DO 1 K=-1,1
-        C1(K)=DCOS(T(K))
-        C2(K)=DCOS(2.D0*T(K))
-        S1(K)=DSIN(T(K))
-        S2(K)=DSIN(2.D0*T(K))
-        S3(K)=DSIN(3.D0*T(K))
-  1   CONTINUE
+C   SINES AND COSINES OF 2*THETA AND 3*THETA:
+C
+      C2=C1*C1-S1*S1
+      S2=2.D0*S1*C1
+      C3=C2*C1-S2*S1
+      S3=S2*C1+C2*S1
 C
 C   MAKE THE DEFORMATION OF COORDINATES:
 C
-       RS=F0(0)+F1(0)*C1(0)+F2(0)*C2(0)
-       THETAS=T(0)+G1(0)*S1(0)+G2(0)*S2(0)+G3(0)*S3(0)
-       PHIS=PHI
+       RS=FG(1)+FG(2)*C1+FG(3)*C2
+       THETAS=THETA+FG(4)*S1+FG(5)*S2+FG(6)*S3
+       SINTS=DSIN(THETAS)
+       COSTS=DCOS(THETAS)
 C
 C   CALCULATE FIELD COMPONENTS AT THE NEW POSITION (ASTERISKED):
 C
-       CALL FIALCOS_04 (RS,THETAS,PHIS,BTAST,BFAST,M,THETA0,DTHETA)    !   MODE #M
+       CALL FIALCOS_04 (RS,THETAS,SINTS,COSTS,SF,CF,BTAST,BFAST,M,E)    !   MODE #M
 C
 C   NOW TRANSFORM B{R,T,F}_AST BY THE DEFORMATION TENSOR:
 C
 C      FIRST OF ALL, FIND THE DERIVATIVES:
 C
-       DRSDR=((F0(1)+F1(1)*C1(0)+F2(1)*C2(0))
-     &       -(F0(-1)+F1(-1)*C1(0)+F2(-1)*C2(0)))/(2.D0*DR)
-       DRSDT=((F0(0)+F1(0)*C1(1)+F2(0)*C2(1))
-     &       -(F0(0)+F1(0)*C1(-1)+F2(0)*C2(-1)))/(2.D0*DT)
-       DTSDR=((T(0)+G1(1)*S1(0)+G2(1)*S2(0)+G3(1)*S3(0))
-     &       -(T(0)+G1(-1)*S1(0)+G2(-1)*S2(0)+G3(-1)*S3(0)))/(2.D0*DR)
-       DTSDT=((T(1)+G1(0)*S1(1)+G2(0)*S2(1)+G3(0)*S3(1))
-     &       -(T(-1)+G1(0)*S1(-1)+G2(0)*S2(-1)+G3(0)*S3(-1)))/(2.D0*DT)
+       DRSDR=DFG(1)+DFG(2)*C1+DFG(3)*C2
+       DRSDT=-FG(2)*S1-2.D0*FG(3)*S2
+       DTSDR=DFG(4)*S1+DFG(5)*S2+DFG(6)*S3
+       DTSDT=1.D0+FG(4)*C1+2.D0*FG(5)*C2+3.D0*FG(6)*C3
 
-       STSST=DSIN(THETAS)/S1(0)
+       STSST=SINTS/S1
        RSR=RS/R
 
        BR     =-RSR/R*STSST*BTAST*DRSDT
        BTHETA = RSR*STSST*BTAST*DRSDR
        BPHI   = RSR*BFAST*(DRSDR*DTSDT-DRSDT*DTSDR)
 
-       S=RHO/R
-       C=Z/R
-       SF=Y/RHO
-       CF=X/RHO
-
-       BE=BR*S+BTHETA*C
+       BE=BR*S1+BTHETA*C1
 
        BX=A(1)*(BE*CF-BPHI*SF)
        BY=A(1)*(BE*SF+BPHI*CF)
-       BZ=A(1)*(BR*C-BTHETA*S)
+       BZ=A(1)*(BR*C1-BTHETA*S1)
 
        RETURN
        END
 C
 C=====================================================================================
-C  Radial factors of the deformation of ONE_CONE_04:
+C  Radial factors of the deformation of ONE_CONE_04 and their derivatives:
 C    R_S     = F0 + F1*COS(THETA) + F2*COS(2*THETA)
 C    THETA_S = THETA + G1*SIN(THETA) + G2*SIN(2*THETA) + G3*SIN(3*THETA)
+C  FG = F0,F1,F2,G1,G2,G3;  DFG = their derivatives with respect to R
 C  (formerly the functions R_S_04 and THETA_S_04)
 C
-      SUBROUTINE RTS_R_04(A,R,F0,F1,F2,G1,G2,G3)
+      SUBROUTINE RTS_R_04(A,R,FG,DFG)
       IMPLICIT REAL*8 (A-H,O-Z)
-      DIMENSION A(31)
+      DIMENSION A(31),FG(6),DFG(6)
 C
-      F0=R+A(2)/R+A(3)*R/DSQRT(R**2+A(11)**2)+A(4)*R/
-     *(R**2+A(12)**2)
-      F1=A(5)+A(6)/R+A(7)*R/DSQRT(R**2+A(13)**2)+A(8)*R/
-     *(R**2+A(14)**2)
-      F2=A(9)*R/DSQRT(R**2+A(15)**2)+A(10)*R/(R**2+A(16)**2)**2
+      R2=R**2
+      P11=R2+A(11)**2
+      P12=R2+A(12)**2
+      P13=R2+A(13)**2
+      P14=R2+A(14)**2
+      P15=R2+A(15)**2
+      P16=R2+A(16)**2
+      P27=R2+A(27)**2
+      P28=R2+A(28)**2
+      P29=R2+A(29)**2
+      P30=R2+A(30)**2
+      S11=DSQRT(P11)
+      S13=DSQRT(P13)
+      S15=DSQRT(P15)
+      S27=DSQRT(P27)
+      S28=DSQRT(P28)
 C
-      G1=A(17)+A(18)/R+A(19)/R**2
-     *                +A(20)*R/DSQRT(R**2+A(27)**2)
-      G2=A(21)+A(22)*R/DSQRT(R**2+A(28)**2)
-     *                +A(23)*R/(R**2+A(29)**2)
-      G3=A(24)+A(25)/R+A(26)*R/(R**2+A(30)**2)
+      FG(1)=R+A(2)/R+A(3)*R/S11+A(4)*R/P12
+      FG(2)=A(5)+A(6)/R+A(7)*R/S13+A(8)*R/P14
+      FG(3)=A(9)*R/S15+A(10)*R/P16**2
+C
+      FG(4)=A(17)+A(18)/R+A(19)/R2+A(20)*R/S27
+      FG(5)=A(21)+A(22)*R/S28+A(23)*R/P29
+      FG(6)=A(24)+A(25)/R+A(26)*R/P30
+C
+C  d/dR of R/SQRT(R**2+C**2) is C**2/(R**2+C**2)**1.5, of R/(R**2+C**2)
+C  it is (C**2-R**2)/(R**2+C**2)**2, and of R/(R**2+C**2)**2 it is
+C  (C**2-3*R**2)/(R**2+C**2)**3
+C
+      DFG(1)=1.D0-A(2)/R2+A(3)*A(11)**2/(P11*S11)
+     *      +A(4)*(A(12)**2-R2)/P12**2
+      DFG(2)=-A(6)/R2+A(7)*A(13)**2/(P13*S13)
+     *      +A(8)*(A(14)**2-R2)/P14**2
+      DFG(3)=A(9)*A(15)**2/(P15*S15)
+     *      +A(10)*(A(16)**2-3.D0*R2)/P16**3
+C
+      DFG(4)=-A(18)/R2-2.D0*A(19)/(R2*R)+A(20)*A(27)**2/(P27*S27)
+      DFG(5)=A(22)*A(28)**2/(P28*S28)+A(23)*(A(29)**2-R2)/P29**2
+      DFG(6)=-A(25)/R2+A(26)*(A(30)**2-R2)/P30**2
 C
       RETURN
       END
 C
 c!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 c
-      SUBROUTINE FIALCOS_04(R,THETA,PHI,BTHETA,BPHI,N,THETA0,DT)
+      SUBROUTINE FIALCOS_04(R,THETA,SINTE,COSTE,SINFI,COSFI,BTHETA,BPHI,
+     *  N,E)
 C
 C  CONICAL MODEL OF BIRKELAND CURRENT FIELD; BASED ON THE OLD S/R FIALCO (OF 1990-91)
 
 C  BTN, AND BPN ARE THE ARRAYS OF BTHETA AND BPHI (BTN(i), BPN(i) CORRESPOND TO i-th MODE).
 C   ONLY FIRST  N  MODE AMPLITUDES ARE COMPUTED (N<=10).
-C    THETA0 IS THE ANGULAR HALF-WIDTH OF THE CONE, DT IS THE ANGULAR H.-W. OF THE CURRENT LAYER
+C    SINTE, COSTE, SINFI, COSFI ARE THE SINES AND COSINES OF THETA AND PHI
+C    E HOLDS THE EDGES OF THE CURRENT LAYER, SEE CONE_EDGE_04
 
 C   NOTE:  BR=0  (BECAUSE ONLY RADIAL CURRENTS ARE PRESENT IN THIS MODEL)
 C
       IMPLICIT REAL*8 (A-H,O-Z)
-      DIMENSION  BTN(10),BPN(10),CCOS(10),SSIN(10)
+      DIMENSION  BTN(10),BPN(10),CCOS(10),SSIN(10),E(4)
 
-      SINTE=DSIN(THETA)
       RO=R*SINTE
-      COSTE=DCOS(THETA)
-      SINFI=DSIN(PHI)
-      COSFI=DCOS(PHI)
       TG=SINTE/(1.D0+COSTE)   !        TAN(THETA/2)
       CTG=SINTE/(1.D0-COSTE)  !        CTG(THETA/2)
 C
 C
-      TETANP=THETA0+DT
-      TETANM=THETA0-DT
-      IF(THETA.LT.TETANM) GOTO 1
-      TGP=DTAN(TETANP*0.5D0)
-      TGM=DTAN(TETANM*0.5D0)
+      TETANM=E(1)
+      TETANP=E(2)
+      TGM=E(3)
+      TGP=E(4)
       TGM2=TGM*TGM
       TGP2=TGP*TGP
-  1   CONTINUE
 
       COSM1=1.D0
       SINM1=0.D0
@@ -1737,132 +1814,143 @@ C
 C-------------------------------------------------------------------------
 C
 C
-         SUBROUTINE BIRK_SHL_04 (A,PS,X_SC,X,Y,Z,BX,BY,BZ)
+         SUBROUTINE BIRK_SHL_04 (ID,A,PS,X_SC,X,Y,Z,BX,BY,BZ)
 C
 C   SHIELDING FIELD OF THE BIRKELAND CURRENTS, SEE SHL_SUM_04
+C   ID=1,2,3,4 FOR A=SH11,SH12,SH21,SH22
 C
          IMPLICIT  REAL * 8  (A - H, O - Z)
          DIMENSION A(86)
-         CALL SHL_SUM_04 (A,PS,X_SC,1.D0,X,Y,Z,BX,BY,BZ)
+         CALL SHL_SUM_04 (ID,A,PS,X_SC,1.D0,X,Y,Z,BX,BY,BZ)
          RETURN
          END
 C
 C-----------------------------------------------------------------------
 C Shielding field of BIRK_SHL_04 (FAC=1) and RC_SHIELD_04: two sums of
-C 36 terms. Every sine, cosine and exponential in a term depends on only
-C one or two of the summation indices, so each is computed once here
-C instead of in every term. The terms and the order in which they are
-C added are those of the original routines.
+C 9 terms F(I,K), each with four coefficients of A (plain, times the
+C scale X_SC, times the tilt factor TF, times both).
+C
+C Only the sines, cosines and exponentials of a term depend on the
+C position. All other factors (the four coefficients, the scales, the
+C tilt factors and FAC) depend on A, PS, X_SC and FAC alone. They are
+C combined into one weight per term and kept, separately for each of
+C the six coefficient sets, until PS, X_SC or FAC change.
+C
+C ID (1 to 6) names the coefficient set A:
+C   1 to 4  Birkeland currents (SH11, SH12, SH21, SH22 of BIRK_TOT_04)
+C   5, 6    ring current (C_SY, C_PR of FULL_RC_04)
 C-----------------------------------------------------------------------
-         SUBROUTINE SHL_SUM_04 (A,PS,X_SC,FAC,X,Y,Z,BX,BY,BZ)
+         SUBROUTINE SHL_SUM_04 (ID,A,PS,X_SC,FAC,X,Y,Z,BX,BY,BZ)
 C
          IMPLICIT  REAL * 8  (A - H, O - Z)
+         PARAMETER (NID=6)
          DIMENSION A(86)
          DIMENSION CY(3,2),SY(3,2),CZ(3,2),SZ(3,2)
+C   Kept between calls: PS, X_SC, FAC of the last call; cosine and sine
+C   of the two tilt-dependent rotations; inverse scales of Y and Z;
+C   coefficients of X in the exponents; weights of the terms
+         DIMENSION PSO(NID),XSO(NID),FACO(NID),ROT(4,NID)
+         DIMENSION RY(3,2,NID),RZ(3,2,NID),SQ(3,3,2,NID)
+         DIMENSION WX(3,3,2,NID),WY(3,3,2,NID),WZ(3,3,2,NID)
+         SAVE PSO,XSO,FACO,ROT,RY,RZ,SQ,WX,WY,WZ
+         DATA PSO,XSO,FACO/NID*1.D30,NID*1.D30,NID*1.D30/
 C
-         CPS=DCOS(PS)
-         SPS=DSIN(PS)
-
-         S3PS=2.D0*CPS
+         IF (PS.NE.PSO(ID).OR.X_SC.NE.XSO(ID).OR.FAC.NE.FACO(ID)) THEN
+           PSO(ID)=PS
+           XSO(ID)=X_SC
+           FACO(ID)=FAC
+           CPS=DCOS(PS)
+           SPS=DSIN(PS)
+           ROT(1,ID)=DCOS(PS*A(85))
+           ROT(2,ID)=DSIN(PS*A(85))
+           ROT(3,ID)=DCOS(PS*A(86))
+           ROT(4,ID)=DSIN(PS*A(86))
+C   INDEX 1: SCALES P (Y) AND R (Z) OF THE 1ST SUM, 2: Q AND S OF THE 2ND
+           DO 6 I=1,3
+             RY(I,1,ID)=1.D0/A(72+I)
+             RZ(I,1,ID)=1.D0/A(75+I)
+             RY(I,2,ID)=1.D0/A(78+I)
+             RZ(I,2,ID)=1.D0/A(81+I)
+  6        CONTINUE
+           L=0
+           DO 1 M=1,2     !    M=1 IS FOR THE 1ST SUM ("PERP." SYMMETRY)
+C                            AND M=2 IS FOR THE SECOND SUM ("PARALL." SYMMETRY)
+             TF=CPS
+             IF (M.EQ.2) TF=2.D0*CPS
+             DO 2 I=1,3
+               DO 3 K=1,3
+                 C=(A(L+1)+A(L+2)*X_SC+(A(L+3)+A(L+4)*X_SC)*TF)*FAC
+                 L=L+4
+                 SQIK=DSQRT(RY(I,M,ID)**2+RZ(K,M,ID)**2)
+                 SQ(K,I,M,ID)=SQIK
+                 IF (M.EQ.1) THEN
+                   WX(K,I,M,ID)=-C*SQIK
+                   WY(K,I,M,ID)=C*RY(I,M,ID)
+                   WZ(K,I,M,ID)=-C*RZ(K,M,ID)
+                 ELSE
+                   WX(K,I,M,ID)=-C*SPS*SQIK
+                   WY(K,I,M,ID)=C*SPS*RY(I,M,ID)
+                   WZ(K,I,M,ID)=C*SPS*RZ(K,M,ID)
+                 ENDIF
+  3            CONTINUE
+  2          CONTINUE
+  1        CONTINUE
+         ENDIF
 C
-         PST1=PS*A(85)
-         PST2=PS*A(86)
-
-         ST1=DSIN(PST1)
-         CT1=DCOS(PST1)
-         ST2=DSIN(PST2)
-         CT2=DCOS(PST2)
-
+         CT1=ROT(1,ID)
+         ST1=ROT(2,ID)
+         CT2=ROT(3,ID)
+         ST2=ROT(4,ID)
          X1=X*CT1-Z*ST1
          Z1=X*ST1+Z*CT1
          X2=X*CT2-Z*ST2
          Z2=X*ST2+Z*CT2
 C
-C   INDEX 1: SCALES P (Y) AND R (Z) OF THE 1ST SUM, 2: Q AND S OF THE 2ND
-         DO 6 I=1,3
-             P=A(72+I)
-             Q=A(78+I)
-             CY(I,1)=DCOS(Y/P)
-             CY(I,2)=DCOS(Y/Q)
-             SY(I,1)=DSIN(Y/P)
-             SY(I,2)=DSIN(Y/Q)
-             R=A(75+I)
-             S=A(81+I)
-             SZ(I,1)=DSIN(Z1/R)
-             CZ(I,2)=DCOS(Z2/S)
-             CZ(I,1)=DCOS(Z1/R)
-             SZ(I,2)=DSIN(Z2/S)
-  6      CONTINUE
+         DO 7 I=1,3
+             CY(I,1)=DCOS(Y*RY(I,1,ID))
+             SY(I,1)=DSIN(Y*RY(I,1,ID))
+             CY(I,2)=DCOS(Y*RY(I,2,ID))
+             SY(I,2)=DSIN(Y*RY(I,2,ID))
+             CZ(I,1)=DCOS(Z1*RZ(I,1,ID))
+             SZ(I,1)=DSIN(Z1*RZ(I,1,ID))
+             CZ(I,2)=DCOS(Z2*RZ(I,2,ID))
+             SZ(I,2)=DSIN(Z2*RZ(I,2,ID))
+  7      CONTINUE
 C
-         L=0
+C   1ST SUM:  FX=-SQPR*EPR*CY*SZ,  FY=EPR*SY*SZ/P,  FZ=-EPR*CY*CZ/R
+C
          GX=0.D0
          GY=0.D0
          GZ=0.D0
+         DO 8 I=1,3
+           DO 9 K=1,3
+             E=DEXP(X1*SQ(K,I,1,ID))
+             GX=GX+WX(K,I,1,ID)*E*CY(I,1)*SZ(K,1)
+             GY=GY+WY(K,I,1,ID)*E*SY(I,1)*SZ(K,1)
+             GZ=GZ+WZ(K,I,1,ID)*E*CY(I,1)*CZ(K,1)
+  9        CONTINUE
+  8      CONTINUE
+         BX=GX*CT1+GZ*ST1
+         BY=GY
+         BZ=-GX*ST1+GZ*CT1
 C
-         DO 1 M=1,2     !    M=1 IS FOR THE 1ST SUM ("PERP." SYMMETRY)
-C                          AND M=2 IS FOR THE SECOND SUM ("PARALL." SYMMETRY)
-             IF (M.EQ.1) THEN
-                 TF=CPS
-                 CT=CT1
-                 ST=ST1
-             ELSE
-                 TF=S3PS
-                 CT=CT2
-                 ST=ST2
-             ENDIF
-             DO 2 I=1,3
-                DO 3 K=1,3
-                    IF (M.EQ.1) THEN
-                         P=A(72+I)
-                         R=A(75+K)
-                         SQPR=DSQRT(1.D0/P**2+1.D0/R**2)
-                         EPR=DEXP(X1*SQPR)
-                         FX=-SQPR*EPR*CY(I,1)*SZ(K,1)  *FAC
-                         FY=EPR*SY(I,1)*SZ(K,1)/P   *FAC
-                         FZ=-EPR*CY(I,1)*CZ(K,1)/R  *FAC
-                    ELSE
-                         Q=A(78+I)
-                         S=A(81+K)
-                         SQQS=DSQRT(1.D0/Q**2+1.D0/S**2)
-                         EQS=DEXP(X2*SQQS)
-                         FX=-SPS*SQQS*EQS*CY(I,2)*CZ(K,2)  *FAC
-                         FY=SPS/Q*EQS*SY(I,2)*CZ(K,2)   *FAC
-                         FZ=SPS/S*EQS*CY(I,2)*SZ(K,2)   *FAC
-                    ENDIF
+C   2ND SUM:  FX=-SPS*SQQS*EQS*CY*CZ,  FY=SPS/Q*EQS*SY*CZ,
+C             FZ=SPS/S*EQS*CY*SZ
 C
-C   N=2 ADDS THE TILT FACTOR, NN=2 THE SCALE FACTOR X_SC
-                  DO 4 N=1,2
-                    DO 5 NN=1,2
-                         HX=FX
-                         HY=FY
-                         HZ=FZ
-                       IF (N.EQ.2) THEN
-                         HX=HX*TF
-                         HY=HY*TF
-                         HZ=HZ*TF
-                       ENDIF
-                       IF (NN.EQ.2) THEN
-                         HX=HX*X_SC
-                         HY=HY*X_SC
-                         HZ=HZ*X_SC
-                       ENDIF
-       L=L+1
-
-       HXR=HX*CT+HZ*ST
-       HZR=-HX*ST+HZ*CT
-
-       GX=GX+HXR*A(L)
-       GY=GY+HY *A(L)
-  5    GZ=GZ+HZR*A(L)
-
-  4   CONTINUE
-  3   CONTINUE
-  2   CONTINUE
-  1   CONTINUE
-
-      BX=GX
-      BY=GY
-      BZ=GZ
+         GX=0.D0
+         GY=0.D0
+         GZ=0.D0
+         DO 10 I=1,3
+           DO 11 K=1,3
+             E=DEXP(X2*SQ(K,I,2,ID))
+             GX=GX+WX(K,I,2,ID)*E*CY(I,2)*CZ(K,2)
+             GY=GY+WY(K,I,2,ID)*E*SY(I,2)*CZ(K,2)
+             GZ=GZ+WZ(K,I,2,ID)*E*CY(I,2)*SZ(K,2)
+ 11        CONTINUE
+ 10      CONTINUE
+         BX=BX+GX*CT2+GZ*ST2
+         BY=BY+GY
+         BZ=BZ-GX*ST2+GZ*CT2
 
       RETURN
       END
@@ -1957,7 +2045,7 @@ C
 
         X_SC=SC_SY-1.D0
         IF (IOPR.EQ.0.OR.IOPR.EQ.1) THEN
-          CALL RC_SHIELD_04 (C_SY,PS,X_SC,X,Y,Z,FSX,FSY,FSZ)
+          CALL RC_SHIELD_04 (5,C_SY,PS,X_SC,X,Y,Z,FSX,FSY,FSZ)
         ELSE
            FSX=0.D0
            FSY=0.D0
@@ -1966,7 +2054,7 @@ C
 
         X_SC=SC_PR-1.D0
         IF (IOPR.EQ.0.OR.IOPR.EQ.2) THEN
-          CALL RC_SHIELD_04 (C_PR,PS,X_SC,X,Y,Z,FPX,FPY,FPZ)
+          CALL RC_SHIELD_04 (6,C_PR,PS,X_SC,X,Y,Z,FPX,FPY,FPZ)
         ELSE
            FPX=0.D0
            FPY=0.D0
@@ -2070,21 +2158,27 @@ C
 C&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&
 C
       SUBROUTINE RC_SYMM_04 (X,Y,Z,BX,BY,BZ)
+C
+C   Field of the symmetric part of the ring current, B = curl of
+C   the azimuthal vector potential A:
+C     BR = d(SIN(THETA)*A)/dTHETA /(R*SIN(THETA)),  BT = -d(R*A)/dR /R
+C   A and its derivatives come from AP_04 (the original code used
+C   central differences of A with a step of 1E-4).
+C
       IMPLICIT  REAL * 8  (A - H, O - Z)
-      DATA DS,DC/1.D-2,0.99994999875D0/, D/1.D-4/,DRD/5.D3/  ! DS=SIN(THETA) AT THE BOUNDARY OF THE LINEARITY
-!                                                                        REGION; DC=SQRT(1-DS**2);  DRD=1/(2*D)
+      DATA DS,DC/1.D-2,0.99994999875D0/  ! DS=SIN(THETA) AT THE BOUNDARY OF THE LINEARITY
+!                                                    REGION; DC=SQRT(1-DS**2)
       RHO2=X**2+Y**2
       R2=RHO2+Z**2
       R=DSQRT(R2)
-      RP=R+D
-      RM=R-D
       SINT=DSQRT(RHO2)/R
       COST=Z/R
 
       IF (SINT.LT.DS) THEN  !  TOO CLOSE TO THE Z-AXIS; USING A LINEAR APPROXIMATION A_PHI~SINT,
 C                                    TO AVOID THE SINGULARITY PROBLEM
-        A=AP_04(R,DS,DC)/DS
-        DARDR=(RP*AP_04(RP,DS,DC)-RM*AP_04(RM,DS,DC))*DRD
+        CALL AP_04(R,DS,DC,AP,DAPDR,DAPDT)
+        A=AP/DS
+        DARDR=AP+R*DAPDR
         FXY=Z*(2.D0*A-DARDR)/(R*R2)
         BX=FXY*X
         BY=FXY*Y
@@ -2092,16 +2186,9 @@ C                                    TO AVOID THE SINGULARITY PROBLEM
 
        ELSE
 
-        THETA=DATAN2(SINT,COST)
-        TP=THETA+D
-        TM=THETA-D
-        SINTP=DSIN(TP)
-        SINTM=DSIN(TM)
-        COSTP=DCOS(TP)
-        COSTM=DCOS(TM)
-        BR=(SINTP*AP_04(R,SINTP,COSTP)-SINTM*AP_04(R,SINTM,COSTM))
-     *       /(R*SINT)*DRD
-        BT=(RM*AP_04(RM,SINT,COST)-RP*AP_04(RP,SINT,COST))/R*DRD
+        CALL AP_04(R,SINT,COST,AP,DAPDR,DAPDT)
+        BR=(COST*AP+SINT*DAPDT)/(R*SINT)
+        BT=-(AP+R*DAPDR)/R
         FXY=(BR+BT*COST/SINT)/R
         BX=FXY*X
         BY=FXY*Y
@@ -2114,14 +2201,17 @@ C                                    TO AVOID THE SINGULARITY PROBLEM
 c
 c&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&
 C
-      DOUBLE PRECISION FUNCTION AP_04(R,SINT,COST)
+      SUBROUTINE AP_04(R,SINT,COST,AP,DAPDR,DAPDT)
 C
 C      Calculates azimuthal component of the vector potential of the symmetric
-c  part of the model ring current.
+c  part of the model ring current, AP, and its derivatives DAPDR and DAPDT
+c  with respect to R and THETA.
+c
+c  SINT must not be below 0.01: closer to the axis of symmetry the
+c  inversion of dipolar coordinates becomes inaccurate (RC_SYMM_04 uses
+c  a linear approximation there).
 C
       IMPLICIT  REAL * 8  (A - H, O - Z)
-      LOGICAL PROX   !  INDICATES WHETHER WE ARE TOO CLOSE TO THE AXIS OF SYMMETRY, WHERE THE INVERSION
-C                                                             OF DIPOLAR COORDINATES BECOMES INACCURATE
       DATA A1,A2,RRC1,DD1,RRC2,DD2,P1,R1,DR1,DLA1,P2,R2,
      * DR2,DLA2,P3,R3,DR3/
      * -456.5289941,375.9055332,4.274684950,2.439528329,3.367557287,          !    CORRECTED VALUES
@@ -2129,20 +2219,11 @@ C                                                             OF DIPOLAR COORDIN
      * 0.1556236119,4.993638842,3.324180497,0.4368407663,0.1855957207,
      * 2.969226745,2.243367377/
 
-      PROX=.FALSE.
-      SINT1=SINT
-      COST1=COST
-      IF (SINT1.LT.1.D-2) THEN  !  TOO CLOSE TO Z-AXIS;  USE LINEAR INTERPOLATION BETWEEN SINT=0 & SINT=0.01
-        SINT1=1.D-2
-        COST1=.99994999875D0
-        PROX=.TRUE.
-      ENDIF
+         ALPHA=SINT**2/R         !  R,THETA -> ALPHA,GAMMA
+         GAMMA=COST/R**2
 
-         ALPHA=SINT1**2/R         !  R,THETA -> ALPHA,GAMMA
-         GAMMA=COST1/R**2
-
-         ARG1=-((R-R1)/DR1)**2-(COST1/DLA1)**2
-         ARG2=-((R-R2)/DR2)**2-(COST1/DLA2)**2
+         ARG1=-((R-R1)/DR1)**2-(COST/DLA1)**2
+         ARG2=-((R-R2)/DR2)**2-(COST/DLA2)**2
          ARG3=-((R-R3)/DR3)**2
 
          IF (ARG1.LT.-500.D0) THEN        !   TO PREVENT "FLOATING UNDERFLOW" CRASHES
@@ -2151,24 +2232,58 @@ C                                                             OF DIPOLAR COORDIN
            DEXP1=DEXP(ARG1)
          ENDIF
 
-         IF (ARG2.LT.-500.D0) THEN
+         IF (ARG2.LT.-500.D0) THEN        !   TO PREVENT "FLOATING UNDERFLOW" CRASHES
            DEXP2=0.D0
          ELSE
            DEXP2=DEXP(ARG2)
          ENDIF
 
-         IF (ARG3.LT.-500.D0) THEN
+         IF (ARG3.LT.-500.D0) THEN        !   TO PREVENT "FLOATING UNDERFLOW" CRASHES
            DEXP3=0.D0
          ELSE
            DEXP3=DEXP(ARG3)
          ENDIF
 
-
-         ALPHA_S=ALPHA*(1.D0+P1*DEXP1+P2*DEXP2+P3*DEXP3)     !  ALPHA -> ALPHA_S  (DEFORMED_04)
-
+         FAC=1.D0+P1*DEXP1+P2*DEXP2+P3*DEXP3
+         ALPHA_S=ALPHA*FAC     !  ALPHA -> ALPHA_S  (DEFORMED_04)
          GAMMA_S=GAMMA
-         GAMMAS2=GAMMA_S**2
 
+         CALL RC_AP2_04 (ALPHA_S,GAMMA_S,A1,A2,RRC1,DD1,RRC2,DD2,
+     *     AP,DAPDA,DAPDG)
+C
+C  Derivatives of ALPHA, GAMMA and of the factor FAC with respect to
+C  R and THETA, then the chain rule:
+C
+         SC2=2.D0*SINT*COST
+         DADR=-ALPHA/R
+         DADT=SC2/R
+         DGDR=-2.D0*GAMMA/R
+         DGDT=-SINT/R**2
+         DFACR=-2.D0*(P1*DEXP1*(R-R1)/DR1**2+P2*DEXP2*(R-R2)/DR2**2
+     *               +P3*DEXP3*(R-R3)/DR3**2)
+         DFACT=SC2*(P1*DEXP1/DLA1**2+P2*DEXP2/DLA2**2)
+
+         DAPDR=DAPDA*(DADR*FAC+ALPHA*DFACR)+DAPDG*DGDR
+         DAPDT=DAPDA*(DADT*FAC+ALPHA*DFACT)+DAPDG*DGDT
+C
+       RETURN
+       END
+c
+c&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&
+C
+      SUBROUTINE RC_AP2_04 (ALPHA_S,GAMMA_S,A1,A2,RRC1,DD1,RRC2,DD2,
+     *  AP,DAPDA,DAPDG)
+C
+C   Vector potential AP of two current loops (amplitudes A1, A2, radii
+C   RRC1, RRC2, widths DD1, DD2) at the point with the dipolar
+C   coordinates
+C     ALPHA_S = SIN(THETA_S)**2/R_S,   GAMMA_S = COS(THETA_S)/R_S**2,
+C   and its derivatives DAPDA, DAPDG with respect to ALPHA_S and
+C   GAMMA_S.  Common part of AP_04 and APPRC_04.
+C
+      IMPLICIT  REAL * 8  (A - H, O - Z)
+
+         GAMMAS2=GAMMA_S**2
 
          ALSQH=ALPHA_S**2/2.D0            !  ALPHA_S,GAMMA_S -> RS,SINTS,COSTS
          F=64.D0/27.D0*GAMMAS2+ALSQH**2
@@ -2180,73 +2295,117 @@ C                                                             OF DIPOLAR COORDIN
          COSTS=GAMMA_S*RS**2
          SINTS=DSQRT(1.D0-COSTS**2)
          RHOS=RS*SINTS
-         RHOS2=RHOS**2
          ZS=RS*COSTS
 C
-c  1st loop:
+C  Derivatives of RHOS and ZS with respect to ALPHA_S and GAMMA_S. They
+C  follow from the differentials of the two definitions above, so the
+C  inversion formula itself does not have to be differentiated.
+C
+         DEN=1.D0+3.D0*COSTS**2
+         DRDA=RS**2*(3.D0*COSTS**2-1.D0)/(DEN*SINTS)
+         DRDG=-3.D0*COSTS*RS**3*SINTS/DEN
+         DZDA=-3.D0*COSTS*RS**2/DEN
+         DZDG=RS**3*(1.D0-3.D0*COSTS**2)/DEN
 
-         P=(RRC1+RHOS)**2+ZS**2+DD1**2
-         XK2=4.D0*RRC1*RHOS/P
-         XK=SQRT(XK2)
-         XKRHO12=XK*SQRT(RHOS)
-C
-      XK2S=1.D0-XK2
-      DL=DLOG(1.D0/XK2S)
-      ELK=1.38629436112d0+XK2S*(0.09666344259D0+XK2S*(0.03590092383D0+
-     *     XK2S*(0.03742563713D0+XK2S*0.01451196212D0))) +DL*
-     *     (0.5D0+XK2S*(0.12498593597D0+XK2S*(0.06880248576D0+
-     *     XK2S*(0.03328355346D0+XK2S*0.00441787012D0))))
-      ELE=1.D0+XK2S*(0.44325141463D0+XK2S*(0.0626060122D0+XK2S*
-     *      (0.04757383546D0+XK2S*0.01736506451D0))) +DL*
-     *     XK2S*(0.2499836831D0+XK2S*(0.09200180037D0+XK2S*
-     *       (0.04069697526D0+XK2S*0.00526449639D0)))
-C
-      APHI1=((1.D0-XK2*0.5D0)*ELK-ELE)/XKRHO12
-c
-c  2nd loop:
+         CALL RC_LOOP_04 (RRC1,DD1,RHOS,ZS,APHI1,DA1R,DA1Z)
+         CALL RC_LOOP_04 (RRC2,DD2,RHOS,ZS,APHI2,DA2R,DA2Z)
 
-         P=(RRC2+RHOS)**2+ZS**2+DD2**2
-         XK2=4.D0*RRC2*RHOS/P
-         XK=SQRT(XK2)
-         XKRHO12=XK*SQRT(RHOS)
-C
-      XK2S=1.D0-XK2
-      DL=DLOG(1.D0/XK2S)
-      ELK=1.38629436112d0+XK2S*(0.09666344259D0+XK2S*(0.03590092383D0+
-     *     XK2S*(0.03742563713D0+XK2S*0.01451196212D0))) +DL*
-     *     (0.5D0+XK2S*(0.12498593597D0+XK2S*(0.06880248576D0+
-     *     XK2S*(0.03328355346D0+XK2S*0.00441787012D0))))
-      ELE=1.D0+XK2S*(0.44325141463D0+XK2S*(0.0626060122D0+XK2S*
-     *      (0.04757383546D0+XK2S*0.01736506451D0))) +DL*
-     *     XK2S*(0.2499836831D0+XK2S*(0.09200180037D0+XK2S*
-     *       (0.04069697526D0+XK2S*0.00526449639D0)))
-C
-       APHI2=((1.D0-XK2*0.5D0)*ELK-ELE)/XKRHO12
-
-       AP_04=A1*APHI1+A2*APHI2
-       IF (PROX) AP_04=AP_04*SINT/SINT1   !   LINEAR INTERPOLATION, IF TOO CLOSE TO THE Z-AXIS
+         AP=A1*APHI1+A2*APHI2
+         DAPR=A1*DA1R+A2*DA2R
+         DAPZ=A1*DA1Z+A2*DA2Z
+         DAPDA=DAPR*DRDA+DAPZ*DZDA
+         DAPDG=DAPR*DRDG+DAPZ*DZDG
 C
        RETURN
        END
 c
+c&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&
+C
+      SUBROUTINE RC_LOOP_04 (RRC,DD,RHOS,ZS,APHI,DAR,DAZ)
+C
+C   Vector potential APHI of a spread-out current loop of radius RRC at
+C   the point (RHOS,ZS), and its derivatives DAR, DAZ with respect to
+C   RHOS and ZS.  The complete elliptic integrals ELK and ELE are the
+C   polynomial approximations of the original code; DELK and DELE are
+C   the derivatives of these polynomials, not of the exact integrals.
+C
+      IMPLICIT  REAL * 8  (A - H, O - Z)
+      DIMENSION EKA(0:4),EKB(0:4),EEA(4),EEB(4)
+      DATA EKA/1.38629436112D0,0.09666344259D0,0.03590092383D0,
+     *         0.03742563713D0,0.01451196212D0/
+      DATA EKB/0.5D0,0.12498593597D0,0.06880248576D0,
+     *         0.03328355346D0,0.00441787012D0/
+      DATA EEA/0.44325141463D0,0.0626060122D0,
+     *         0.04757383546D0,0.01736506451D0/
+      DATA EEB/0.2499836831D0,0.09200180037D0,
+     *         0.04069697526D0,0.00526449639D0/
+
+         P=(RRC+RHOS)**2+ZS**2+DD**2
+         XK2=4.D0*RRC*RHOS/P
+         XK=SQRT(XK2)
+         XKRHO12=XK*SQRT(RHOS)
+C
+      XK2S=1.D0-XK2
+      DL=DLOG(1.D0/XK2S)
+      PKA=EKA(0)+XK2S*(EKA(1)+XK2S*(EKA(2)+XK2S*(EKA(3)+XK2S*EKA(4))))
+      PKB=EKB(0)+XK2S*(EKB(1)+XK2S*(EKB(2)+XK2S*(EKB(3)+XK2S*EKB(4))))
+      PEA=EEA(1)+XK2S*(EEA(2)+XK2S*(EEA(3)+XK2S*EEA(4)))
+      PEB=EEB(1)+XK2S*(EEB(2)+XK2S*(EEB(3)+XK2S*EEB(4)))
+      ELK=PKA+DL*PKB
+      ELE=1.D0+XK2S*PEA+DL*XK2S*PEB
+C
+      APHI=((1.D0-XK2*0.5D0)*ELK-ELE)/XKRHO12
+C
+C  Derivatives of ELK and ELE with respect to XK2S (DL=-LOG(XK2S)):
+C
+      DELK=EKA(1)+XK2S*(2.D0*EKA(2)+XK2S*(3.D0*EKA(3)
+     *                                   +XK2S*4.D0*EKA(4)))
+     *   +DL*(EKB(1)+XK2S*(2.D0*EKB(2)+XK2S*(3.D0*EKB(3)
+     *                                   +XK2S*4.D0*EKB(4))))
+     *   -PKB/XK2S
+      DELE=EEA(1)+XK2S*(2.D0*EEA(2)+XK2S*(3.D0*EEA(3)
+     *                                   +XK2S*4.D0*EEA(4)))
+     *   +DL*(EEB(1)+XK2S*(2.D0*EEB(2)+XK2S*(3.D0*EEB(3)
+     *                                   +XK2S*4.D0*EEB(4))))
+     *   -PEB
+C
+C  Derivative of APHI with respect to XK2 at constant RHOS (XK2S=1-XK2),
+C  then the derivatives of XK2 with respect to RHOS and ZS:
+C
+      DAK=(-0.5D0*ELK-(1.D0-XK2*0.5D0)*DELK+DELE)/XKRHO12
+     *    -0.5D0*APHI/XK2
+      DKR=XK2*(1.D0/RHOS-2.D0*(RRC+RHOS)/P)
+      DKZ=-2.D0*XK2*ZS/P
+      DAR=DAK*DKR-0.5D0*APHI/RHOS
+      DAZ=DAK*DKZ
+C
+      RETURN
+      END
+c
 c@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
 C
       SUBROUTINE PRC_SYMM_04 (X,Y,Z,BX,BY,BZ)
+C
+C   Field of the symmetric part of the partial ring current, B = curl of
+C   the azimuthal vector potential A:
+C     BR = d(SIN(THETA)*A)/dTHETA /(R*SIN(THETA)),  BT = -d(R*A)/dR /R
+C   A and its derivatives come from APPRC_04 (the original code used
+C   central differences of A with a step of 1E-4).
+C
       IMPLICIT  REAL * 8  (A - H, O - Z)
-      DATA DS,DC/1.D-2,0.99994999875D0/, D/1.D-4/,DRD/5.D3/  ! DS=SIN(THETA) AT THE BOUNDARY OF THE LINEARITY
-                                                             !           REGION; DC=SQRT(1-DS**2);  DRD=1/(2*D)
+      DATA DS,DC/1.D-2,0.99994999875D0/  ! DS=SIN(THETA) AT THE BOUNDARY OF THE LINEARITY
+!                                                    REGION; DC=SQRT(1-DS**2)
       RHO2=X**2+Y**2
       R2=RHO2+Z**2
       R=DSQRT(R2)
-      RP=R+D
-      RM=R-D
       SINT=DSQRT(RHO2)/R
       COST=Z/R
 
       IF (SINT.LT.DS) THEN  !  TOO CLOSE TO THE Z-AXIS; USING A LINEAR APPROXIMATION A_PHI~SINT,
 C                                    TO AVOID THE SINGULARITY PROBLEM
-        A=APPRC_04(R,DS,DC)/DS
-        DARDR=(RP*APPRC_04(RP,DS,DC)-RM*APPRC_04(RM,DS,DC))*DRD
+        CALL APPRC_04(R,DS,DC,AP,DAPDR,DAPDT)
+        A=AP/DS
+        DARDR=AP+R*DAPDR
         FXY=Z*(2.D0*A-DARDR)/(R*R2)
         BX=FXY*X
         BY=FXY*Y
@@ -2254,17 +2413,9 @@ C                                    TO AVOID THE SINGULARITY PROBLEM
 
        ELSE
 
-        THETA=DATAN2(SINT,COST)
-        TP=THETA+D
-        TM=THETA-D
-        SINTP=DSIN(TP)
-        SINTM=DSIN(TM)
-        COSTP=DCOS(TP)
-        COSTM=DCOS(TM)
-        BR=(SINTP*APPRC_04(R,SINTP,COSTP)-SINTM*
-     *       APPRC_04(R,SINTM,COSTM))
-     *       /(R*SINT)*DRD
-        BT=(RM*APPRC_04(RM,SINT,COST)-RP*APPRC_04(RP,SINT,COST))/R*DRD
+        CALL APPRC_04(R,SINT,COST,AP,DAPDR,DAPDT)
+        BR=(COST*AP+SINT*DAPDT)/(R*SINT)
+        BT=-(AP+R*DAPDR)/R
         FXY=(BR+BT*COST/SINT)/R
         BX=FXY*X
         BY=FXY*Y
@@ -2278,13 +2429,15 @@ c
 c&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&
 C
 C
-      DOUBLE PRECISION FUNCTION APPRC_04(R,SINT,COST)
+      SUBROUTINE APPRC_04(R,SINT,COST,AP,DAPDR,DAPDT)
 C
 C      Calculates azimuthal component of the vector potential of the symmetric
-c  part of the model PARTIAL ring current.
+c  part of the model PARTIAL ring current, AP, and its derivatives DAPDR
+c  and DAPDT with respect to R and THETA.
+c
+c  SINT must not be below 0.01, see AP_04.
 C
       IMPLICIT  REAL * 8  (A - H, O - Z)
-      LOGICAL PROX
       DATA A1,A2,RRC1,DD1,RRC2,DD2,P1,ALPHA1,DAL1,BETA1,DG1,P2,ALPHA2,
      * DAL2,BETA2,DG2,BETA3,P3,ALPHA3,DAL3,BETA4,DG3,BETA5,Q0,Q1,
      *ALPHA4,
@@ -2303,17 +2456,8 @@ C
      *.1677400816D0,
      *.04433648846D0,.05553741389D0,.7665599464D0,.7277854652D0/
 
-      PROX=.FALSE.
-      SINT1=SINT
-      COST1=COST
-      IF (SINT1.LT.1.D-2) THEN  !  TOO CLOSE TO Z-AXIS;  USE LINEAR INTERPOLATION BETWEEN SINT=0 & SINT=0.01
-        SINT1=1.D-2
-        COST1=.99994999875D0
-        PROX=.TRUE.
-      ENDIF
-
-         ALPHA=SINT1**2/R         !  R,THETA -> ALPHA,GAMMA
-         GAMMA=COST1/R**2
+         ALPHA=SINT**2/R         !  R,THETA -> ALPHA,GAMMA
+         GAMMA=COST/R**2
 
          ARG1=-(GAMMA/DG1)**2
          ARG2=-((ALPHA-ALPHA4)/DAL4)**2-(GAMMA/DG4)**2
@@ -2330,73 +2474,66 @@ C
            DEXP2=DEXP(ARG2)
          ENDIF
 
-         ALPHA_S=ALPHA*(1.D0+P1/(1.D0+((ALPHA-ALPHA1)/DAL1)**2)**BETA1
-     * *DEXP1+P2*(ALPHA-ALPHA2)/(1.D0+((ALPHA-ALPHA2)/DAL2)**2)**BETA2
-     */(1.D0+(GAMMA/DG2)**2)**BETA3
-     *+P3*(ALPHA-ALPHA3)**2/(1.D0+((ALPHA-ALPHA3)/DAL3)**2)**BETA4
-     */(1.D0+(GAMMA/DG3)**2)**BETA5)     !  ALPHA -> ALPHA_S  (DEFORMED_04)
+         X1=(ALPHA-ALPHA1)/DAL1
+         X2=(ALPHA-ALPHA2)/DAL2
+         X3=(ALPHA-ALPHA3)/DAL3
+         X5=(ALPHA-ALPHA5)/DAL5
+         U1=1.D0+X1**2
+         U2=1.D0+X2**2
+         U3=1.D0+X3**2
+         U5=1.D0+X5**2
+         V2=1.D0+(GAMMA/DG2)**2
+         V3=1.D0+(GAMMA/DG3)**2
+         V5=1.D0+(GAMMA/DG5)**2
 
-         GAMMA_S=GAMMA*(1.D0+Q0+Q1*(ALPHA-ALPHA4)*DEXP2              !  GAMMA -> GAMMA_  (DEFORMED_04)
-     * +Q2*(ALPHA-ALPHA5)/(1.D0+((ALPHA-ALPHA5)/DAL5)**2)**BETA6
-     * /(1.D0+(GAMMA/DG5)**2)**BETA7)
+         T1=P1/U1**BETA1*DEXP1
+         W2=P2/U2**BETA2/V2**BETA3
+         T2=W2*(ALPHA-ALPHA2)
+         W3=P3/U3**BETA4/V3**BETA5
+         T3=W3*(ALPHA-ALPHA3)**2
+         FAC=1.D0+T1+T2+T3
+         ALPHA_S=ALPHA*FAC     !  ALPHA -> ALPHA_S  (DEFORMED_04)
 
-         GAMMAS2=GAMMA_S**2
+         W4=Q1*DEXP2
+         S1=W4*(ALPHA-ALPHA4)
+         W5=Q2/U5**BETA6/V5**BETA7
+         S2=W5*(ALPHA-ALPHA5)
+         GFAC=1.D0+Q0+S1+S2
+         GAMMA_S=GAMMA*GFAC     !  GAMMA -> GAMMA_  (DEFORMED_04)
 
-         ALSQH=ALPHA_S**2/2.D0                            !  ALPHA_S,GAMMA_S -> RS,SINTS,COSTS
-         F=64.D0/27.D0*GAMMAS2+ALSQH**2
-         Q=(DSQRT(F)+ALSQH)**(1.D0/3.D0)
-         C=Q-4.D0*GAMMAS2**(1.D0/3.D0)/(3.D0*Q)
-         IF (C.LT.0.D0) C=0.D0
-         G=DSQRT(C**2+4.D0*GAMMAS2**(1.D0/3.D0))
-         RS=4.D0/((DSQRT(2.D0*G-C)+DSQRT(C))*(G+C))
-         COSTS=GAMMA_S*RS**2
-         SINTS=DSQRT(1.D0-COSTS**2)
-         RHOS=RS*SINTS
-         RHOS2=RHOS**2
-         ZS=RS*COSTS
+         CALL RC_AP2_04 (ALPHA_S,GAMMA_S,A1,A2,RRC1,DD1,RRC2,DD2,
+     *     AP,DAPDA,DAPDG)
 C
-c  1st loop:
+C  Derivatives of ALPHA_S and GAMMA_S with respect to ALPHA and GAMMA:
+C
+         DT1A=-2.D0*BETA1*T1*X1/(DAL1*U1)
+         DT1G=-2.D0*T1*GAMMA/DG1**2
+         DT2A=W2*(1.D0-2.D0*BETA2*X2**2/U2)
+         DT2G=-2.D0*BETA3*T2*GAMMA/(DG2**2*V2)
+         DT3A=W3*(ALPHA-ALPHA3)*(2.D0-2.D0*BETA4*X3**2/U3)
+         DT3G=-2.D0*BETA5*T3*GAMMA/(DG3**2*V3)
+         DASDA=FAC+ALPHA*(DT1A+DT2A+DT3A)
+         DASDG=ALPHA*(DT1G+DT2G+DT3G)
 
-         P=(RRC1+RHOS)**2+ZS**2+DD1**2
-         XK2=4.D0*RRC1*RHOS/P
-         XK=SQRT(XK2)
-         XKRHO12=XK*SQRT(RHOS)
+         DS1A=W4*(1.D0-2.D0*((ALPHA-ALPHA4)/DAL4)**2)
+         DS1G=-2.D0*S1*GAMMA/DG4**2
+         DS2A=W5*(1.D0-2.D0*BETA6*X5**2/U5)
+         DS2G=-2.D0*BETA7*S2*GAMMA/(DG5**2*V5)
+         DGSDA=GAMMA*(DS1A+DS2A)
+         DGSDG=GFAC+GAMMA*(DS1G+DS2G)
 C
-      XK2S=1.D0-XK2
-      DL=DLOG(1.D0/XK2S)
-      ELK=1.38629436112d0+XK2S*(0.09666344259D0+XK2S*(0.03590092383D0+
-     *     XK2S*(0.03742563713D0+XK2S*0.01451196212D0))) +DL*
-     *     (0.5D0+XK2S*(0.12498593597D0+XK2S*(0.06880248576D0+
-     *     XK2S*(0.03328355346D0+XK2S*0.00441787012D0))))
-      ELE=1.D0+XK2S*(0.44325141463D0+XK2S*(0.0626060122D0+XK2S*
-     *      (0.04757383546D0+XK2S*0.01736506451D0))) +DL*
-     *     XK2S*(0.2499836831D0+XK2S*(0.09200180037D0+XK2S*
-     *       (0.04069697526D0+XK2S*0.00526449639D0)))
+C  Derivatives of ALPHA and GAMMA with respect to R and THETA, then
+C  the chain rule:
 C
-      APHI1=((1.D0-XK2*0.5D0)*ELK-ELE)/XKRHO12
-c
-c  2nd loop:
+         DADR=-ALPHA/R
+         DADT=2.D0*SINT*COST/R
+         DGDR=-2.D0*GAMMA/R
+         DGDT=-SINT/R**2
 
-         P=(RRC2+RHOS)**2+ZS**2+DD2**2
-         XK2=4.D0*RRC2*RHOS/P
-         XK=SQRT(XK2)
-         XKRHO12=XK*SQRT(RHOS)
-C
-      XK2S=1.D0-XK2
-      DL=DLOG(1.D0/XK2S)
-      ELK=1.38629436112d0+XK2S*(0.09666344259D0+XK2S*(0.03590092383D0+
-     *     XK2S*(0.03742563713D0+XK2S*0.01451196212D0))) +DL*
-     *     (0.5D0+XK2S*(0.12498593597D0+XK2S*(0.06880248576D0+
-     *     XK2S*(0.03328355346D0+XK2S*0.00441787012D0))))
-      ELE=1.D0+XK2S*(0.44325141463D0+XK2S*(0.0626060122D0+XK2S*
-     *      (0.04757383546D0+XK2S*0.01736506451D0))) +DL*
-     *     XK2S*(0.2499836831D0+XK2S*(0.09200180037D0+XK2S*
-     *       (0.04069697526D0+XK2S*0.00526449639D0)))
-C
-      APHI2=((1.D0-XK2*0.5D0)*ELK-ELE)/XKRHO12
-
-      APPRC_04=A1*APHI1+A2*APHI2
-      IF (PROX) APPRC_04=APPRC_04*SINT/SINT1   !   LINEAR INTERPOLATION, IF TOO CLOSE TO THE Z-AXIS
+         DAPDR=DAPDA*(DASDA*DADR+DASDG*DGDR)
+     *        +DAPDG*(DGSDA*DADR+DGSDG*DGDR)
+         DAPDT=DAPDA*(DASDA*DADT+DASDG*DGDT)
+     *        +DAPDG*(DGSDA*DADT+DGSDG*DGDT)
 C
       RETURN
       END
@@ -2406,33 +2543,26 @@ C
 C
          SUBROUTINE PRC_QUAD_04 (X,Y,Z,BX,BY,BZ)
 C
+C   "Quadrupole" part of the model partial ring current.  BR, BT and
+C   the derivatives DBRR=dBR/dR, DBTT=dBT/dTHETA come from BR_PRC_Q_04
+C   and BT_PRC_Q_04 (the original code used central differences with
+C   a step of 1E-4).
+C
          IMPLICIT  REAL * 8  (A - H, O - Z)
 
-         DATA D,DD/1.D-4,2.D-4/, DS/1.D-2/,DC/0.99994999875D0/
+         DATA DS/1.D-2/,DC/0.99994999875D0/
 
          RHO2=X**2+Y**2
          R=DSQRT(RHO2+Z**2)
          RHO=DSQRT(RHO2)
          SINT=RHO/R
          COST=Z/R
-         RP=R+D
-         RM=R-D
 
          IF (SINT.GT.DS) THEN
            CPHI=X/RHO
            SPHI=Y/RHO
-           BR=BR_PRC_Q_04(R,SINT,COST)
-           BT=BT_PRC_Q_04(R,SINT,COST)
-           DBRR=(BR_PRC_Q_04(RP,SINT,COST)-BR_PRC_Q_04(RM,SINT,COST))/DD
-           THETA=DATAN2(SINT,COST)
-           TP=THETA+D
-           TM=THETA-D
-           SINTP=DSIN(TP)
-           COSTP=DCOS(TP)
-           SINTM=DSIN(TM)
-           COSTM=DCOS(TM)
-           DBTT=(BT_PRC_Q_04(R,SINTP,COSTP)-
-     & BT_PRC_Q_04(R,SINTM,COSTM))/DD
+           CALL BR_PRC_Q_04(R,SINT,COST,BR,DBRR)
+           CALL BT_PRC_Q_04(R,SINT,COST,BT,DBTT)
            BX=SINT*(BR+(BR+R*DBRR+DBTT)*SPHI**2)+COST*BT
            BY=-SINT*SPHI*CPHI*(BR+R*DBRR+DBTT)
            BZ=(BR*COST-BT*SINT)*CPHI
@@ -2440,18 +2570,8 @@ C
            ST=DS
            CT=DC
            IF (Z.LT.0.D0) CT=-DC
-           THETA=DATAN2(ST,CT)
-           TP=THETA+D
-           TM=THETA-D
-           SINTP=DSIN(TP)
-           COSTP=DCOS(TP)
-           SINTM=DSIN(TM)
-           COSTM=DCOS(TM)
-           BR=BR_PRC_Q_04(R,ST,CT)
-           BT=BT_PRC_Q_04(R,ST,CT)
-           DBRR=(BR_PRC_Q_04(RP,ST,CT)-BR_PRC_Q_04(RM,ST,CT))/DD
-           DBTT=(BT_PRC_Q_04(R,SINTP,COSTP)-
-     & BT_PRC_Q_04(R,SINTM,COSTM))/DD
+           CALL BR_PRC_Q_04(R,ST,CT,BR,DBRR)
+           CALL BT_PRC_Q_04(R,ST,CT,BT,DBTT)
            FCXY=R*DBRR+DBTT
            BX=(BR*(X**2+2.D0*Y**2)+FCXY*Y**2)/(R*ST)**2+BT*COST
            BY=-(BR+FCXY)*X*Y/(R*ST)**2
@@ -2463,9 +2583,11 @@ C
 c
 c&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&
 C
-      DOUBLE PRECISION FUNCTION BR_PRC_Q_04 (R,SINT,COST)
+      SUBROUTINE BR_PRC_Q_04 (R,SINT,COST,BR,DBRDR)
 C
-Calculates the radial component of the "quadrupole" part of the model partial ring current.
+Calculates the radial component of the "quadrupole" part of the model partial ring current,
+C  BR, and its derivative DBRDR with respect to R at constant THETA.
+C  D1...D18 are the terms of BR, E1...E18 their derivatives.
 C
       IMPLICIT  REAL * 8  (A - H, O - Z)
 
@@ -2497,57 +2619,90 @@ C
         SC=SINT*COST
         ALPHA=SINT2/R
         GAMMA=COST/R**2
+        DADR=-ALPHA/R
+        DGDR=-2.D0*GAMMA/R
 
-        CALL FFS_04(ALPHA,AL1,DAL1,F,FA,FS)
-        D1=SC*F**XK1/((R/B1)**BE1+1.D0)
+        CALL FFS_04(ALPHA,AL1,DAL1,F,FA,FS,DF,DFA,DFS)
+        RB=(R/B1)**BE1
+        D1=SC*F**XK1/(RB+1.D0)
         D2=D1*COST2
+        E1=D1*(XK1*DF/F*DADR-BE1*RB/(R*(RB+1.D0)))
+        E2=E1*COST2
 
-        CALL FFS_04(ALPHA,AL2,DAL2,F,FA,FS)
-        D3=SC*FS**XK2/((R/B2)**BE2+1.D0)
+        CALL FFS_04(ALPHA,AL2,DAL2,F,FA,FS,DF,DFA,DFS)
+        RB=(R/B2)**BE2
+        D3=SC*FS**XK2/(RB+1.D0)
         D4=D3*COST2
+        E3=D3*(XK2*DFS/FS*DADR-BE2*RB/(R*(RB+1.D0)))
+        E4=E3*COST2
 
-        CALL FFS_04(ALPHA,AL3,DAL3,F,FA,FS)
-        D5=SC*(ALPHA**XK3)*(FS**XK4)/((R/B3)**BE3+1.D0)
+        CALL FFS_04(ALPHA,AL3,DAL3,F,FA,FS,DF,DFA,DFS)
+        RB=(R/B3)**BE3
+        D5=SC*(ALPHA**XK3)*(FS**XK4)/(RB+1.D0)
         D6=D5*COST2
+        E5=D5*((XK3/ALPHA+XK4*DFS/FS)*DADR-BE3*RB/(R*(RB+1.D0)))
+        E6=E5*COST2
 
         ARGA=((ALPHA-AL4)/DAL4)**2+1.D0
         ARGG=1.D0+(GAMMA/DG1)**2
+        DLA=2.D0*(ALPHA-AL4)/DAL4**2*DADR/ARGA    !  d(LOG(ARGA))/dR
+        DLG=2.D0*GAMMA/DG1**2*DGDR/ARGG           !  d(LOG(ARGG))/dR
 
         D7=SC/ARGA/ARGG
         D8=D7/ARGA
         D9=D8/ARGA
         D10=D9/ARGA
+        E7=-D7*(DLA+DLG)
+        E8=-D8*(2.D0*DLA+DLG)
+        E9=-D9*(3.D0*DLA+DLG)
+        E10=-D10*(4.D0*DLA+DLG)
 
         ARGA=((ALPHA-AL5)/DAL5)**2+1.D0
         ARGG=1.D0+(GAMMA/DG2)**2
+        DLA=2.D0*(ALPHA-AL5)/DAL5**2*DADR/ARGA
+        DLG=2.D0*GAMMA/DG2**2*DGDR/ARGG
 
         D11=SC/ARGA/ARGG
         D12=D11/ARGA
         D13=D12/ARGA
         D14=D13/ARGA
+        E11=-D11*(DLA+DLG)
+        E12=-D12*(2.D0*DLA+DLG)
+        E13=-D13*(3.D0*DLA+DLG)
+        E14=-D14*(4.D0*DLA+DLG)
 
+        R4=R**4
+        D15=SC/(R4+C1**4)
+        D16=SC/(R4+C2**4)*COST2
+        D17=SC/(R4+C3**4)*COST2**2
+        E15=-D15*4.D0*R**3/(R4+C1**4)
+        E16=-D16*4.D0*R**3/(R4+C2**4)
+        E17=-D17*4.D0*R**3/(R4+C3**4)
 
-        D15=SC/(R**4+C1**4)
-        D16=SC/(R**4+C2**4)*COST2
-        D17=SC/(R**4+C3**4)*COST2**2
+        CALL FFS_04(ALPHA,AL6,DAL6,F,FA,FS,DF,DFA,DFS)
+        ARGR=1.D0+((R-1.2D0)/DRM)**2
+        D18=SC*FS/ARGR
+        E18=SC*DFS*DADR/ARGR-D18*2.D0*(R-1.2D0)/DRM**2/ARGR
 
-        CALL FFS_04(ALPHA,AL6,DAL6,F,FA,FS)
-        D18=SC*FS/(1.D0+((R-1.2D0)/DRM)**2)
-
-        BR_PRC_Q_04=A1*D1+A2*D2+A3*D3+A4*D4+A5*D5+A6*D6+A7*D7+A8*D8+
+        BR=A1*D1+A2*D2+A3*D3+A4*D4+A5*D5+A6*D6+A7*D7+A8*D8+
      *A9*D9+
      *  A10*D10+A11*D11+A12*D12+A13*D13+A14*D14+A15*D15+A16*D16+A17*
      *D17+
      *   A18*D18
+        DBRDR=A1*E1+A2*E2+A3*E3+A4*E4+A5*E5+A6*E6+A7*E7+A8*E8+
+     *  A9*E9+A10*E10+A11*E11+A12*E12+A13*E13+A14*E14+A15*E15+
+     *  A16*E16+A17*E17+A18*E18
 C
         RETURN
         END
 c
 C%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 C
-        DOUBLE PRECISION FUNCTION BT_PRC_Q_04 (R,SINT,COST)
+        SUBROUTINE BT_PRC_Q_04 (R,SINT,COST,BT,DBTDT)
 C
-Calculates the Theta component of the "quadrupole" part of the model partial ring current.
+Calculates the Theta component of the "quadrupole" part of the model partial ring current,
+C  BT, and its derivative DBTDT with respect to THETA at constant R.
+C  D1...D17 are the terms of BT, E1...E17 their derivatives.
 C
         IMPLICIT  REAL * 8  (A - H, O - Z)
 
@@ -2575,52 +2730,88 @@ C
         SC=SINT*COST
         ALPHA=SINT2/R
         GAMMA=COST/R**2
+        DADT=2.D0*SC/R
+        DGDT=-SINT/R**2
+        DC2=-2.D0*SC          !  d(COST2)/dTHETA
 
-        CALL FFS_04(ALPHA,AL1,DAL1,F,FA,FS)
+        CALL FFS_04(ALPHA,AL1,DAL1,F,FA,FS,DF,DFA,DFS)
         D1=F**XK1/((R/B1)**BE1+1.D0)
         D2=D1*COST2
+        E1=D1*XK1*DF/F*DADT
+        E2=E1*COST2+D1*DC2
 
-        CALL FFS_04(ALPHA,AL2,DAL2,F,FA,FS)
+        CALL FFS_04(ALPHA,AL2,DAL2,F,FA,FS,DF,DFA,DFS)
         D3=FA**XK2/R**BE2
         D4=D3*COST2
+        E3=D3*XK2*DFA/FA*DADT
+        E4=E3*COST2+D3*DC2
 
-        CALL FFS_04(ALPHA,AL3,DAL3,F,FA,FS)
+        CALL FFS_04(ALPHA,AL3,DAL3,F,FA,FS,DF,DFA,DFS)
         D5=FS**XK3*ALPHA**XK4/((R/B3)**BE3+1.D0)
         D6=D5*COST2
+        E5=D5*(XK3*DFS/FS+XK4/ALPHA)*DADT
+        E6=E5*COST2+D5*DC2
 
-        CALL FFS_04(GAMMA,0.D0,DG1,F,FA,FS)
+        CALL FFS_04(GAMMA,0.D0,DG1,F,FA,FS,DF,DFA,DFS)
         FCC=(1.D0+((ALPHA-AL4)/DAL4)**2)
+        DFCC=2.D0*(ALPHA-AL4)/DAL4**2*DADT
         D7 =1.D0/FCC*FS
         D8 =D7/FCC
         D9 =D8/FCC
         D10=D9/FCC
+        E7 =(DFS*DGDT-D7*DFCC)/FCC
+        E8 =(E7-D8*DFCC)/FCC
+        E9 =(E8-D9*DFCC)/FCC
+        E10=(E9-D10*DFCC)/FCC
 
         ARG=1.D0+((ALPHA-AL5)/DAL5)**2
-        D11=1.D0/ARG/(1.D0+(GAMMA/DG2)**2)
+        ARGG=1.D0+(GAMMA/DG2)**2
+        DARG=2.D0*(ALPHA-AL5)/DAL5**2*DADT
+        DARGG=2.D0*GAMMA/DG2**2*DGDT
+        D11=1.D0/ARG/ARGG
         D12=D11/ARG
         D13=D12/ARG
         D14=D13/ARG
+        E11=-D11*(DARG/ARG+DARGG/ARGG)
+        E12=(E11-D12*DARG)/ARG
+        E13=(E12-D13*DARG)/ARG
+        E14=(E13-D14*DARG)/ARG
 
         D15=1.D0/(R**4+C1**2)
         D16=COST2/(R**4+C2**2)
         D17=COST2**2/(R**4+C3**2)
+        E16=DC2/(R**4+C2**2)
+        E17=2.D0*COST2*DC2/(R**4+C3**2)
 C
-        BT_PRC_Q_04=A1*D1+A2*D2+A3*D3+A4*D4+A5*D5+A6*D6+A7*D7+A8*D8
+        BT=A1*D1+A2*D2+A3*D3+A4*D4+A5*D5+A6*D6+A7*D7+A8*D8
      *+A9*D9+A10*D10+
      *   A11*D11+A12*D12+A13*D13+A14*D14+A15*D15+A16*D16+A17*D17
+        DBTDT=A1*E1+A2*E2+A3*E3+A4*E4+A5*E5+A6*E6+A7*E7+A8*E8
+     *  +A9*E9+A10*E10+A11*E11+A12*E12+A13*E13+A14*E14
+     *  +A16*E16+A17*E17
 C
        RETURN
        END
 c
 c@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
 
-       SUBROUTINE FFS_04(A,A0,DA,F,FA,FS)
+       SUBROUTINE FFS_04(A,A0,DA,F,FA,FS,DF,DFA,DFS)
+C
+C   F, FA, FS as in the original code;  DF, DFA, DFS are their
+C   derivatives with respect to A.
+C
        IMPLICIT  REAL * 8  (A - H, O - Z)
        SQ1=DSQRT((A+A0)**2+DA**2)
        SQ2=DSQRT((A-A0)**2+DA**2)
        FA=2.D0/(SQ1+SQ2)
        F=FA*A
        FS=0.5D0*(SQ1+SQ2)/(SQ1*SQ2)*(1.D0-F*F)
+       DSQ1=(A+A0)/SQ1
+       DSQ2=(A-A0)/SQ2
+       DFA=-0.5D0*FA*FA*(DSQ1+DSQ2)
+       DF=FA+A*DFA
+       DFS=-0.5D0*(DSQ1/SQ1**2+DSQ2/SQ2**2)*(1.D0-F*F)
+     *     -(SQ1+SQ2)/(SQ1*SQ2)*F*DF
        RETURN
        END
 C
@@ -2629,15 +2820,16 @@ C
 C-------------------------------------------------------------------------
 C
 C
-         SUBROUTINE RC_SHIELD_04 (A,PS,X_SC,X,Y,Z,BX,BY,BZ)
+         SUBROUTINE RC_SHIELD_04 (ID,A,PS,X_SC,X,Y,Z,BX,BY,BZ)
 C
 C   SHIELDING FIELD OF THE RING CURRENT, SEE SHL_SUM_04
+C   ID=5,6 FOR A=C_SY,C_PR
 C
        IMPLICIT  REAL * 8  (A - H, O - Z)
          DIMENSION A(86)
 C
          FAC_SC=(X_SC+1.D0)**3
-         CALL SHL_SUM_04 (A,PS,X_SC,FAC_SC,X,Y,Z,BX,BY,BZ)
+         CALL SHL_SUM_04 (ID,A,PS,X_SC,FAC_SC,X,Y,Z,BX,BY,BZ)
          RETURN
          END
 C
