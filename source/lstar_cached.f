@@ -551,40 +551,109 @@ C-----------------------------------------------------------------------
 C
 C-----------------------------------------------------------------------
 C K(Bm) and dK/dBm for samples f(i1:i2) at spacing h, with B linear in
-C each interval (exact integral of the square root)
+C each interval (exact integral of the square root). The square roots
+C and the terms of the intervals inside the well are computed in blocks,
+C in loops without branches that the compiler can vectorise; the terms
+C are then added in order, and the ends of the well done one by one.
 C-----------------------------------------------------------------------
       SUBROUTINE lc_kint(f,i1,i2,h,Bm,K,dK)
       IMPLICIT NONE
-      INTEGER*4 i1,i2,i
-      REAL*8 f(0:*),h,Bm,K,dK,d1,d2,u1,u2,w
+      INTEGER*4 NB
+      PARAMETER (NB=256)
+      INTEGER*4 i1,i2,i,j,m
+      REAL*8 f(0:*),h,Bm,K,dK,w
+      REAL*8 d(0:NB),u(0:NB),tk(NB),td(NB)
       K = 0.D0
       dK = 0.D0
-      d1 = Bm-f(i1)
-      u1 = SQRT(MAX(d1,0.D0))
-      DO i = i1+1,i2
-        d2 = Bm-f(i)
-        IF (d2.GT.0.D0 .AND. d1.GT.0.D0) THEN
-          u2 = SQRT(d2)
-          w = 1.D0/(u1+u2)
-          K = K+(d1+u1*u2+d2)*w
-          dK = dK+w
-          u1 = u2
-        ELSE IF (d2.GT.0.D0) THEN
-          u2 = SQRT(d2)
-          w = d2/(d2-d1)
-          K = K+w*u2
-          dK = dK+w/u2
-          u1 = u2
-        ELSE IF (d1.GT.0.D0) THEN
-          w = d1/(d1-d2)
-          K = K+w*u1
-          dK = dK+w/u1
-          u1 = 0.D0
-        ENDIF
-        d1 = d2
+      DO j = i1,i2-1,NB
+        m = MIN(NB,i2-j)
+!GCC$ vector
+        DO i = 0,m
+          d(i) = Bm-f(j+i)
+          u(i) = SQRT(MAX(d(i),0.D0))
+        ENDDO
+C both ends inside (B<Bm); used only where that holds
+!GCC$ vector
+        DO i = 1,m
+          td(i) = 1.D0/(u(i-1)+u(i))
+          tk(i) = (d(i-1)+u(i-1)*u(i)+d(i))*td(i)
+        ENDDO
+        DO i = 1,m
+          IF (d(i).GT.0.D0 .AND. d(i-1).GT.0.D0) THEN
+            K = K+tk(i)
+            dK = dK+td(i)
+          ELSE IF (d(i).GT.0.D0) THEN
+            w = d(i)/(d(i)-d(i-1))
+            K = K+w*u(i)
+            dK = dK+w/u(i)
+          ELSE IF (d(i-1).GT.0.D0) THEN
+            w = d(i-1)/(d(i-1)-d(i))
+            K = K+w*u(i-1)
+            dK = dK+w/u(i-1)
+          ENDIF
+        ENDDO
       ENDDO
       K = K*h*2.D0/3.D0
       dK = dK*h
+      END
+C
+C-----------------------------------------------------------------------
+C lc_kint on the whole of cached line l. The samples at either end with
+C B>=Bm add nothing to K and dK. B is monotonic there (lc_ka, lc_kb), so
+C their extent is found by bisection and lc_kint only runs in between,
+C with the same result. K at the foot field, which every lc_solve and
+C most lc_side need, is kept with the line.
+C-----------------------------------------------------------------------
+      SUBROUTINE lc_kline(l,Bm,K,dK)
+      IMPLICIT NONE
+      INCLUDE 'lstar_cache.inc'
+      INTEGER*4 l,io,i1,i2,lo,hi,m
+      REAL*8 Bm,K,dK
+      IF (Bm.EQ.lc_bfoot(l) .AND. lc_kfoot(l).GE.0.D0) THEN
+        K = lc_kfoot(l)
+        dK = lc_dkfoot(l)
+        RETURN
+      ENDIF
+      io = lc_off(l)
+C i1: last sample of 0..lc_ka with B>=Bm on all of 0..i1 (0 if none)
+      i1 = lc_ka(l)
+      IF (lc_pool(io+i1).LT.Bm) THEN
+        lo = 0
+        hi = i1
+        IF (lc_pool(io).LT.Bm) hi = 0
+10      IF (hi-lo.GT.1) THEN
+          m = (lo+hi)/2
+          IF (lc_pool(io+m).LT.Bm) THEN
+            hi = m
+          ELSE
+            lo = m
+          ENDIF
+          GOTO 10
+        ENDIF
+        i1 = lo
+      ENDIF
+C i2: first sample of lc_kb..lc_n with B>=Bm on all of i2..lc_n
+      i2 = lc_kb(l)
+      IF (lc_pool(io+i2).LT.Bm) THEN
+        lo = i2
+        hi = lc_n(l)
+        IF (lc_pool(io+hi).LT.Bm) lo = hi
+20      IF (hi-lo.GT.1) THEN
+          m = (lo+hi)/2
+          IF (lc_pool(io+m).LT.Bm) THEN
+            lo = m
+          ELSE
+            hi = m
+          ENDIF
+          GOTO 20
+        ENDIF
+        i2 = hi
+      ENDIF
+      CALL lc_kint(lc_pool(io),i1,MAX(i1,i2),lc_h(l),Bm,K,dK)
+      IF (Bm.EQ.lc_bfoot(l)) THEN
+        lc_kfoot(l) = K
+        lc_dkfoot(l) = dK
+      ENDIF
       END
 C
 C-----------------------------------------------------------------------
@@ -693,6 +762,7 @@ C
       lc_lj(l) = j
       lc_off(l) = lc_npool+1
       lc_n(l) = 0
+      lc_kfoot(l) = -1.D0
 C
       th = j*lc_dth
       ph = 2.D0*pi*(i-1)/lc_nphi
@@ -744,6 +814,21 @@ C
       ENDDO
       lc_bmin(l) = lc_parmin(lc_pool(io),kmin,nf)
       lc_kmin(l) = kmin
+      lc_ka(l) = nf
+      DO k = 1,nf
+        IF (lc_pool(io+k).GT.lc_pool(io+k-1)) THEN
+          lc_ka(l) = k-1
+          GOTO 20
+        ENDIF
+      ENDDO
+20    lc_kb(l) = 0
+      DO k = nf-1,0,-1
+        IF (lc_pool(io+k).GT.lc_pool(io+k+1)) THEN
+          lc_kb(l) = k+1
+          GOTO 30
+        ENDIF
+      ENDDO
+30    CONTINUE
       END
 C
 C-----------------------------------------------------------------------
@@ -759,8 +844,7 @@ C-----------------------------------------------------------------------
       IF (lc_n(l).EQ.0) RETURN
       is = -1
       IF (lc_bmin(l).GE.Bm0) RETURN
-      CALL lc_kint(lc_pool(lc_off(l)),0,lc_n(l),lc_h(l),
-     &     MIN(Bm0,lc_bfoot(l)),K,dK)
+      CALL lc_kline(l,MIN(Bm0,lc_bfoot(l)),K,dK)
       IF (K.GE.K0) is = 1
       END
 C
@@ -782,12 +866,12 @@ C-----------------------------------------------------------------------
       IF (K0.GT.0.D0) THEN
         io = lc_off(l)
         b = lc_bfoot(l)
-        CALL lc_kint(lc_pool(io),0,lc_n(l),lc_h(l),b,K,dK)
+        CALL lc_kline(l,b,K,dK)
         IF (K.LT.K0) RETURN
         x = Bm0
         IF (x.LE.a .OR. x.GE.b) x = 0.5D0*(a+MIN(b,2.D0*a))
         DO it = 1,60
-          CALL lc_kint(lc_pool(io),0,lc_n(l),lc_h(l),x,K,dK)
+          CALL lc_kline(l,x,K,dK)
           IF (K.GT.K0) THEN
             b = x
           ELSE
