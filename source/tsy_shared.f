@@ -7,7 +7,8 @@ C-----------------------------------------------------------------------
 C Field modules shared by the Tsyganenko models T01 (T01_01), T01S
 C (T01_S) and TS04 (T04_S). The three models are built from the same
 C modules: dipole shielding, tail (DEFORMED_TSY), Birkeland currents
-C (BIRK_TOT_TSY) and ring current (FULL_RC_TSY). They differ in the
+C (BIRK_TOT_TSY) and ring current (FULL_RC_TSY), with the same
+C magnetopause (SIGMA_TSY) and dipole (DIPOLE_TSY). They differ in the
 C main routines (EXTALL, EXTALL_S, EXTERN), which compute the
 C amplitudes and the nonlinear parameters from the input parameters and
 C forward them in the COMMON blocks /TAIL/, /BIRKPAR/, /RCPAR/, /G/ and
@@ -2550,5 +2551,43 @@ C
       BX=Q*((T+U-2.D0*P)*SPS-V*CPS)
       BY=-3.D0*Y*Q*(X*SPS+Z*CPS)
       BZ=Q*((P+T-2.D0*U)*CPS-V*SPS)
+      RETURN
+      END
+C
+C=======================================================================
+C
+      SUBROUTINE SIGMA_TSY (X,Y,Z,SPS,RH0,RH2,AM,X0,SIGMA)
+C
+C   MAGNETOPAUSE COORDINATE SIGMA OF THE POINT (X,Y,Z) (GSM) IN T01, T01S
+C   AND TS04 (SIGMA<S0 INSIDE THE MAGNETOPAUSE).  THE MAGNETOPAUSE HAS THE
+C   SHAPE OF SHUE ET AL. (SCALE AM, NOSE AT X0), BENT BY THE TILT (SINE
+C   SPS) WITH THE HINGING DISTANCE RH0+RH2*(Z/R)**2.
+C
+      IMPLICIT  REAL * 8  (A - H, O - Z)
+C
+      R=DSQRT(X**2+Y**2+Z**2)
+      XSS=X
+      ZSS=Z
+
+  1   XSOLD=XSS      !   BEGIN ITERATIVE SEARCH OF UNWARPED COORDS (TO FIND SIGMA)
+      ZSOLD=ZSS
+
+      RH=RH0+RH2*(ZSS/R)**2
+      SINPSAS=SPS/(1.D0+(R/RH)**3)**0.33333333D0
+      COSPSAS=DSQRT(1.D0-SINPSAS**2)
+      ZSS=X*SINPSAS+Z*COSPSAS
+      XSS=X*COSPSAS-Z*SINPSAS
+      DD=DABS(XSS-XSOLD)+DABS(ZSS-ZSOLD)
+      IF (DD.GT.1.D-6) GOTO 1
+C                                END OF ITERATIVE SEARCH
+      RHO2=Y**2+ZSS**2
+      ASQ=AM**2
+      XMXM=AM+XSS-X0
+      IF (XMXM.LT.0.D0) XMXM=0.D0 ! THE BOUNDARY IS A CYLINDER TAILWARD OF X=X0-AM
+      AXX0=XMXM**2
+      ARO=ASQ+RHO2
+      SIGMA=DSQRT((ARO+AXX0+SQRT((ARO+AXX0)**2-4.D0*ASQ*AXX0))/
+     *(2.D0*ASQ))
+C
       RETURN
       END
