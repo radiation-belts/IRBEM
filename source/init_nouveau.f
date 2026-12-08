@@ -318,7 +318,7 @@ C
 c Case for Tsyganenko and Sitnov 07d mag model (use of GSM coordinates)
 c input is Pdyn
 c
-c      2015 version, new bess calls in external file TS07j_2015.f (previously TS07j.f)
+c      2015 version (Tsy_and_Sit07_2015.f; the model is shared with 2017 in ts07d_shared.f)
        IF (k_ext .eq. 13) THEN 
 c M. Sitnov and G. Stephens recommend limiting the valid output to 20 Re and
 c less based on the current (at the time) expansion:
