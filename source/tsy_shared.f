@@ -5,7 +5,8 @@
 !
 C-----------------------------------------------------------------------
 C Field modules shared by the Tsyganenko models T01 (T01_01), T01S
-C (T01_S) and TS04 (T04_S). The three models are built from the same
+C (T01_S) and TS04 (T04_S). TS07D (ts07d_shared.f) uses the Birkeland
+C current modules (BIRK_DEF_TSY, SHL_SUM_TSY) with its own coefficients. The three models are built from the same
 C modules: dipole shielding, tail (DEFORMED_TSY), Birkeland currents
 C (BIRK_TOT_TSY) and ring current (FULL_RC_TSY), with the same
 C magnetopause (SIGMA_TSY) and dipole (DIPOLE_TILT). They differ in the
@@ -1101,8 +1102,6 @@ C  the exponent EPS=3 of the original code is written out below
      *.2421190547D0,
      *2.503482679D0,1.071587299D0,.7247997430D0/
 
-      B=0.5D0
-      RHO_0=7.0D0
 
       IF (FIRST) THEN  !  edges of the current layers, see CONE_EDGE_TSY
         FIRST=.FALSE.
@@ -1111,6 +1110,45 @@ C  the exponent EPS=3 of the original code is written out below
         CALL CONE_EDGE_TSY (A21(31),0.09D0,E21)
         CALL CONE_EDGE_TSY (A22(31),0.09D0,E22)
       ENDIF
+
+      IGRD=0
+      IF (IMOD.EQ.2) IGRD=1
+      IF (NUMB.EQ.1) THEN
+        CALL BIRK_DEF_TSY (IGRD,0,1,A11,A12,E11,E12,PS,X,Y,Z,
+     *    BX1,BY1,BZ1,BX2,BY2,BZ2)
+      ELSE
+        CALL BIRK_DEF_TSY (IGRD,0,2,A21,A22,E21,E22,PS,X,Y,Z,
+     *    BX1,BY1,BZ1,BX2,BY2,BZ2)
+      ENDIF
+
+      RETURN
+      END
+c
+C=========================================================================
+c
+      SUBROUTINE BIRK_DEF_TSY (IGRD,ISYM,NUMB,AA,AB,EA,EB,PS,X,Y,Z,
+     *  BX1,BY1,BZ1,BX2,BY2,BZ2)
+C
+C   FIELD OF THE REGION 1 (NUMB=1) OR REGION 2 (NUMB=2) BIRKELAND CURRENTS,
+C   MODES 1 (BX1,BY1,BZ1) AND 2 (BX2,BY2,BZ2), DEFORMED BY THE DAY-NIGHT
+C   ASYMMETRY AND THE TILT. SHARED BY T01, T01S, TS04 AND TS07D, WHICH ONLY
+C   DIFFER IN THE CONE PARAMETERS AA, AB (31 EACH) AND THE EDGES EA, EB OF
+C   THEIR CURRENT LAYERS (SEE CONE_EDGE_TSY).
+C   IGRD=1 KEEPS R1RH FROM GOING NEGATIVE (T01 ONLY).
+C   ISYM=0: ANTISYMMETRIC CONES (TWOCONES_TSY); ISYM=1: THE "SYMMETRIC"
+C   MODE OF TS07D (TWOCONSS_TSY).
+C   XKAPPA IS FORWARDED IN COMMON /DPHI_B_RHO0/.
+C
+      IMPLICIT REAL*8 (A-H,O-Z)
+      DIMENSION AA(31),AB(31),EA(4),EB(4)
+      DIMENSION BXS(2),BYAS(2),BZS(2),BX(2),BY(2),BZ(2)
+      COMMON /DPHI_B_RHO0/ DPHI,B,RHO_0,XKAPPA
+C  parameters of the tilt-dependent deformation of the untilted F.A.C. field;
+C  the exponent EPS=3 of the original code is written out below
+      DATA BETA,RH/0.9D0,10.D0/
+
+      B=0.5D0
+      RHO_0=7.0D0
 
       IF (NUMB.EQ.1) DPHI=0.055D0
       IF (NUMB.EQ.2) DPHI=0.030D0
@@ -1135,9 +1173,9 @@ C  the exponent EPS=3 of the original code is written out below
 
       BRACK=DPHI+B*RHO2/(RHO2+1.D0)*(RHO**2-1.D0)/(RHO2+RHO**2)
       R1RH=(Rsc-1.D0)/RH
-C  T01 ONLY: AVOID NEGATIVE VALUES OF R1RH, WHICH MAY OCCUR IF THE POINT
+C  T01 ONLY (IGRD=1): AVOID NEGATIVE VALUES OF R1RH, WHICH MAY OCCUR IF THE POINT
 C  (X,Y,Z) LIES CLOSE TO EARTH'S SURFACE AND THE S.W. PRESSURE IS LOW
-      IF (IMOD.EQ.2.AND.R1RH.LT.0.D0) R1RH=0.D0
+      IF (IGRD.EQ.1.AND.R1RH.LT.0.D0) R1RH=0.D0
       R1RH3=R1RH**3
       ROOT3=(1.D0+R1RH3)**(1.D0/3.D0)
       PSIAS=BETA*PS/ROOT3
@@ -1153,6 +1191,8 @@ C  (X,Y,Z) LIES CLOSE TO EARTH'S SURFACE AND THE S.W. PRESSURE IS LOW
 
       XS= RHO*CPHICS
       ZS=-RHO*SPHICS
+
+      IF (ISYM.EQ.0) THEN
 C
 C  Spherical coordinates of the deformed position (XS,Ysc,ZS). They are
 C  the same for both modes and, up to signs, for both cones.
@@ -1166,16 +1206,13 @@ C
       SF=Ysc/RHOC
       CF=XS/RHOC
 
-      IF (NUMB.EQ.1) THEN
-        CALL TWOCONES_TSY (A11,1,E11,RC,THETA,ST,CT,SF,CF,
+        CALL TWOCONES_TSY (AA,1,EA,RC,THETA,ST,CT,SF,CF,
      *    BXS(1),BYAS(1),BZS(1))
-        CALL TWOCONES_TSY (A12,2,E12,RC,THETA,ST,CT,SF,CF,
+        CALL TWOCONES_TSY (AB,2,EB,RC,THETA,ST,CT,SF,CF,
      *    BXS(2),BYAS(2),BZS(2))
       ELSE
-        CALL TWOCONES_TSY (A21,1,E21,RC,THETA,ST,CT,SF,CF,
-     *    BXS(1),BYAS(1),BZS(1))
-        CALL TWOCONES_TSY (A22,2,E22,RC,THETA,ST,CT,SF,CF,
-     *    BXS(2),BYAS(2),BZS(2))
+        CALL TWOCONSS_TSY (AA,1,EA,XS,Ysc,ZS,BXS(1),BYAS(1),BZS(1))
+        CALL TWOCONSS_TSY (AB,2,EB,XS,Ysc,ZS,BXS(2),BYAS(2),BZS(2))
       ENDIF
 
       DO 1 MODE=1,2
@@ -1198,6 +1235,48 @@ C
       BX2=BX(2)
       BY2=BY(2)
       BZ2=BZ(2)
+
+      RETURN
+      END
+c
+C=========================================================================
+c
+      SUBROUTINE TWOCONSS_TSY (A,M,E,X,Y,Z,BX,BY,BZ)
+C
+C   THE "SYMMETRIC" MODE M OF THE BIRKELAND CURRENTS IN TS07D: THE CONES
+C   OF TWOCONES_TSY, ROTATED ABOUT THE Z AXIS BY 90 DEGREES (M=1) OR BY
+C   45 DEGREES (M=2), SO THAT THE FIELD-ALIGNED CURRENTS ARE SYMMETRIC
+C   WITH RESPECT TO THE NOON-MIDNIGHT MERIDIAN (SEE NB #6, P.58).
+C
+      IMPLICIT REAL*8 (A-H,O-Z)
+      DIMENSION A(31),E(4)
+      DATA HSQR2/0.707106781D0/
+
+      IF (M.EQ.1) THEN   !   ROTATION BY 90 DEGS
+       XAS = Y
+       YAS =-X
+      ELSE               !   ROTATION BY 45 DEGS
+       XAS = (X+Y)*HSQR2
+       YAS = (Y-X)*HSQR2
+      ENDIF
+
+      RHOC2=XAS**2+YAS**2
+      RHOC=DSQRT(RHOC2)
+      RC=DSQRT(RHOC2+Z**2)
+      THETA=DATAN2(RHOC,Z)
+      ST=RHOC/RC
+      CT=Z/RC
+      SF=YAS/RHOC
+      CF=XAS/RHOC
+      CALL TWOCONES_TSY (A,M,E,RC,THETA,ST,CT,SF,CF,BXAS,BYAS,BZ)
+
+      IF (M.EQ.1) THEN   !   ROTATION BY 90 DEGS
+        BX =-BYAS
+        BY = BXAS
+      ELSE
+        BX=(BXAS-BYAS)*HSQR2
+        BY=(BXAS+BYAS)*HSQR2
+      ENDIF
 
       RETURN
       END
@@ -1464,17 +1543,18 @@ C Only the sines, cosines and exponentials of a term depend on the
 C position. All other factors (the four coefficients, the scales, the
 C tilt factors and FAC) depend on A, PS, X_SC and FAC alone. They are
 C combined into one weight per term and kept, separately for each of
-C the seven coefficient sets, until PS, X_SC or FAC change.
+C the eleven coefficient sets, until PS, X_SC or FAC change.
 C
-C ID (1 to 7) names the coefficient set A:
+C ID (1 to 11) names the coefficient set A:
 C   1 to 4  Birkeland currents (SH11, SH12, SH21, SH22 of BIRK_TOT_TSY)
 C   5, 6    ring current (C_SY, C_PR of FULL_RC_TSY)
 C   7       ring current of T01S (C_SYS of FULL_RC_TSY)
+C   8 to 11 Birkeland currents of TS07D (SH11 to SH22 of BIRK_TOT_TS07D)
 C-----------------------------------------------------------------------
          SUBROUTINE SHL_SUM_TSY (ID,A,PS,X_SC,FAC,X,Y,Z,BX,BY,BZ)
 C
          IMPLICIT  REAL * 8  (A - H, O - Z)
-         PARAMETER (NID=7)
+         PARAMETER (NID=11)
          DIMENSION A(86)
          DIMENSION CY(3,2),SY(3,2),CZ(3,2),SZ(3,2)
 C   Kept between calls: PS, X_SC, FAC of the last call; cosine and sine
