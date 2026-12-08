@@ -8,7 +8,7 @@ C Field modules shared by the Tsyganenko models T01 (T01_01), T01S
 C (T01_S) and TS04 (T04_S). The three models are built from the same
 C modules: dipole shielding, tail (DEFORMED_TSY), Birkeland currents
 C (BIRK_TOT_TSY) and ring current (FULL_RC_TSY), with the same
-C magnetopause (SIGMA_TSY) and dipole (DIPOLE_TSY). They differ in the
+C magnetopause (SIGMA_TSY) and dipole (DIPOLE_TILT). They differ in the
 C main routines (EXTALL, EXTALL_S, EXTERN), which compute the
 C amplitudes and the nonlinear parameters from the input parameters and
 C forward them in the COMMON blocks /TAIL/, /BIRKPAR/, /RCPAR/, /G/ and
@@ -2524,35 +2524,6 @@ C
          CALL SHL_SUM_TSY (ID,A,PS,X_SC,FAC_SC,X,Y,Z,BX,BY,BZ)
          RETURN
          END
-C
-c===========================================================================
-c
-       SUBROUTINE DIPOLE_TSY (PS,X,Y,Z,BX,BY,BZ)
-C
-C      A DOUBLE PRECISION ROUTINE
-C
-C  CALCULATES GSM COMPONENTS OF A GEODIPOLE FIELD WITH THE DIPOLE MOMENT
-C  CORRESPONDING TO THE EPOCH OF 2000.
-C
-C----INPUT PARAMETERS:
-C     PS - GEODIPOLE TILT ANGLE IN RADIANS,
-C     X,Y,Z - GSM COORDINATES IN RE (1 RE = 6371.2 km)
-C
-C----OUTPUT PARAMETERS:
-C     BX,BY,BZ - FIELD COMPONENTS IN GSM SYSTEM, IN NANOTESLA.
-C
-      IMPLICIT REAL*8 (A-H,O-Z)
-      CALL TILT_SINCOS(PS,SPS,CPS)
-      P=X**2
-      U=Z**2
-      V=3.D0*Z*X
-      T=Y**2
-      Q=30115.D0/DSQRT(P+T+U)**5
-      BX=Q*((T+U-2.D0*P)*SPS-V*CPS)
-      BY=-3.D0*Y*Q*(X*SPS+Z*CPS)
-      BZ=Q*((P+T-2.D0*U)*CPS-V*SPS)
-      RETURN
-      END
 C
 C=======================================================================
 C

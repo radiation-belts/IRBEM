@@ -380,7 +380,7 @@ C                                             THE INTERPOLATION REGION
        FINT=0.5D0*(1.-(SIGMA-S0)/DSIG)
        FEXT=0.5D0*(1.+(SIGMA-S0)/DSIG)
 C
-       CALL DIPOLE_TSY (PS,X,Y,Z,QX,QY,QZ)
+       CALL DIPOLE_TILT (PS,X,Y,Z,30115.D0,QX,QY,QZ)
        BX=(BBX+QX)*FINT+OIMFX*FEXT -QX
        BY=(BBY+QY)*FINT+OIMFY*FEXT -QY
        BZ=(BBZ+QZ)*FINT+OIMFZ*FEXT -QZ
@@ -389,7 +389,7 @@ c
 C                      POSSIBILITY IS NOW THE CASE (3):
 C++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
         ELSE
-                CALL DIPOLE_TSY (PS,X,Y,Z,QX,QY,QZ)
+                CALL DIPOLE_TILT (PS,X,Y,Z,30115.D0,QX,QY,QZ)
                 BX=OIMFX-QX
                 BY=OIMFY-QY
                 BZ=OIMFZ-QZ

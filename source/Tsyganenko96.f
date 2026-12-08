@@ -211,7 +211,7 @@ C                                         THE INTERPOLATION REGION
        FINT=0.5d0*(1-(SIGMA-S0)/DSIG)
        FEXT=0.5d0*(1+(SIGMA-S0)/DSIG)
 C
-       CALL DIPOLE(PS,X,Y,Z,QX,QY,QZ)
+       CALL DIPOLE_TILT(PS,X,Y,Z,30574.D0,QX,QY,QZ)
        BX=(FX+QX)*FINT+OIMFX*FEXT -QX
        BY=(FY+QY)*FINT+OIMFY*FEXT -QY
        BZ=(FZ+QZ)*FINT+OIMFZ*FEXT -QZ
@@ -220,7 +220,7 @@ c
 c!   THE CASES (1) AND (2) ARE EXHAUSTED; THE ONLY REMAINING
 C                      POSSIBILITY IS NOW THE CASE (3):
          ELSE
-                CALL DIPOLE(PS,X,Y,Z,QX,QY,QZ)
+                CALL DIPOLE_TILT(PS,X,Y,Z,30574.D0,QX,QY,QZ)
                 BX=OIMFX-QX
                 BY=OIMFY-QY
                 BZ=OIMFZ-QZ
@@ -2711,48 +2711,6 @@ C
          ENDIF
            TKSI=TKSII
          END
-C
-C~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-c
-       SUBROUTINE DIPOLE(PS,X,Y,Z,BX,BY,BZ)
-C
-C  CALCULATES GSM COMPONENTS OF GEODIPOLE FIELD WITH THE DIPOLE MOMENT
-C  CORRESPONDING TO THE EPOCH OF 1980.
-C------------INPUT PARAMETERS:
-C   PS - GEODIPOLE TILT ANGLE IN RADIANS, X,Y,Z - GSM COORDINATES IN RE
-C------------OUTPUT PARAMETERS:
-C   BX,BY,BZ - FIELD COMPONENTS IN GSM SYSTEM, IN NANOTESLA.
-C
-C
-C                   AUTHOR: NIKOLAI A. TSYGANENKO
-C                           INSTITUTE OF PHYSICS
-C                           ST.-PETERSBURG STATE UNIVERSITY
-C                           STARY PETERGOF 198904
-C                           ST.-PETERSBURG
-C                           RUSSIA
-C
-      IMPLICIT NONE
-C
-      REAL*8 PS,X,Y,Z,BX,BY,BZ,PSI,SPS,CPS,P,U,V,T,Q
-      INTEGER*4 M
-      SAVE M,PSI,SPS,CPS
-
-      DATA M,PSI/0,5.d0/
-      IF(M.EQ.1.AND.ABS(PS-PSI).LT.1.d-5) GOTO 1
-      SPS=SIN(PS)
-      CPS=COS(PS)
-      PSI=PS
-      M=1
-  1   P=X**2
-      U=Z**2
-      V=3.d0*Z*X
-      T=Y**2
-      Q=30574.d0/SQRT(P+T+U)**5
-      BX=Q*((T+U-2.d0*P)*SPS-V*CPS)
-      BY=-3.d0*Y*Q*(X*SPS+Z*CPS)
-      BZ=Q*((P+T-2.d0*U)*CPS-V*SPS)
-      RETURN
-      END
 c
 c
 c
