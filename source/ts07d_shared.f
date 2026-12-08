@@ -857,8 +857,7 @@ C    This one routine replaces UNWARPED, TAILSHT_S, TAILSHT_OE and SHTBNORM_S/O/
 C    the 2015 and July 2017 versions (IVER = 2015 or 2017). All the terms that do not
 C    depend on the mode (RHO, PHI, cos and sin of M*PHI for M = 0..14, the factors of
 C    the PHI derivatives) are computed once per point instead of once per mode, the
-C    tail sheet factors once per K. The sums and the arithmetic of each term are those
-C    of the original routines, so the field is unchanged.
+C    tail sheet factors once per K.
 C
 C    The only difference between the versions is the evaluation of the Bessel
 C    functions J0..J4 of the tail sheets: Numerical Recipes approximations
@@ -879,7 +878,7 @@ C
 C
       DIMENSION AJM(0:5),AJMD(0:5)
       DIMENSION CMP(0:14),SMP(0:14)
-      DIMENSION QXS(0:14),QYS(0:14),QXE(0:14),QYE(0:14)
+      DIMENSION WS(0:14),WE(0:14)
       INTEGER IVER
 C
       RNOT=20.0     !    Rho_0 - scale parameter along the tail axis
@@ -894,21 +893,17 @@ C
          SMP(m)=DSIN(m*phi)
  1    CONTINUE
 C
-C   Factors of the PHI derivatives in the shielding fields, with the sign of
-C   the even modes included (SHTBNORM_E had -m*DPDX*CMP)
+C   Derivatives of cos(m*phi) (S and O modes) and sin(m*phi) (E modes) by
+C   phi, which the shielding fields multiply by d(phi)/dx and d(phi)/dy
 C
       if (RHO.lt.1.D-8) then
          RHOI=1.D8
       else
          RHOI=1.D0/RHO
       endif
-      DPDX=-Y*RHOI*RHOI
-      DPDY= X*RHOI*RHOI
       DO 2 m=0,14
-         QXS(m)=m*DPDX*SMP(m)
-         QYS(m)=m*DPDY*SMP(m)
-         QXE(m)=-(m*DPDX*CMP(m))
-         QYE(m)=-(m*DPDY*CMP(m))
+         WS(m)=-m*SMP(m)
+         WE(m)=m*CMP(m)
  2    CONTINUE
 C
       ZD=DSQRT(Z*Z+D0*D0)
@@ -944,7 +939,7 @@ C
          BXSK=RKMZ*AJM(1)*CSPHI/ZD/REX
          BYSK=RKMZ*AJM(1)*SNPHI/ZD/REX
          BZSK=RKM*AJM(0)/REX
-         CALL SHTB_TS07D (TSS(1,K),X,Y,Z,RHO,RHOI,CMP,QXS,QYS,
+         CALL SHTB_TS07D (TSS(1,K),X,Y,Z,RHO,RHOI,CMP,WS,
      *    HXSK,HYSK,HZSK)
 C
          BXS(K)=BXSK+HXSK
@@ -962,7 +957,7 @@ C
             BZOKL=-M*CSMPHI*AJM(m)/REX
             BXOKL=BRO*CSPHI-BPHI*SNPHI
             BYOKL=BRO*SNPHI+BPHI*CSPHI
-            CALL SHTB_TS07D (TSO(1,K,M),X,Y,Z,RHO,RHOI,CMP,QXS,QYS,
+            CALL SHTB_TS07D (TSO(1,K,M),X,Y,Z,RHO,RHOI,CMP,WS,
      *       HXOKL,HYOKL,HZOKL)
 C
             BXO(K,M)=BXOKL+HXOKL
@@ -976,7 +971,7 @@ C
             BZEKL=M*SNMPHI*AJM(m)/REX
             BXEKL=BRO*CSPHI-BPHI*SNPHI
             BYEKL=BRO*SNPHI+BPHI*CSPHI
-            CALL SHTB_TS07D (TSE(1,K,M),X,Y,Z,RHO,RHOI,SMP,QXE,QYE,
+            CALL SHTB_TS07D (TSE(1,K,M),X,Y,Z,RHO,RHOI,SMP,WE,
      *       HXEKL,HYEKL,HZEKL)
 C
             BXE(K,M)=BXEKL+HXEKL
@@ -992,21 +987,33 @@ C
 C
 C==========================================================================
 C
-      SUBROUTINE SHTB_TS07D (TS,X,Y,Z,RHO,RHOI,CS,QX,QY,FX,FY,FZ)
+      SUBROUTINE SHTB_TS07D (TS,X,Y,Z,RHO,RHOI,CS,WS,FX,FY,FZ)
 C
 C   Shielding field of one tail mode (former SHTBNORM_S, SHTBNORM_O and
-C   SHTBNORM_E of Jay Albert): a sum over 5 wave numbers AK = TS(76:80)
-C   and the azimuthal orders m = 0..14, with the 75 coefficients TS(1:75).
-C   CS(m) is cos(m*phi) for the S and O modes and sin(m*phi) for the E modes,
-C   QX(m), QY(m) are the PHI derivative factors made by UNWARPED_TS07D.
+C   SHTBNORM_E of Jay Albert): the gradient of the potential
+C      U = sum over n = 1..5 and m = 0..14 of TS(n+5m)*CS(m)*J_m(AK_n*RHO)*SINH(AK_n*Z)
+C   with AK_n = |TS(75+n)|; CS(m) is cos(m*phi) for the S and O modes and
+C   sin(m*phi) for the E modes, WS(m) its derivative by phi. Instead of
+C   summing the three components of each of the 75 terms, each component is
+C   a combination of three sums over m for each n, in which the factors common
+C   to all m (sinh, cosh, AK_n and the derivatives of RHO and phi by X and Y)
+C   are taken out:
+C      dU/dRHO = AK_n*SINH*sum(TS*CS*J'_m),  dU/dphi = SINH*sum(TS*WS*J_m),
+C      dU/dZ   = AK_n*COSH*sum(TS*CS*J_m).
+C   The field is -grad U, as before; only the rounding differs.
 C
       IMPLICIT  REAL * 8  (A - H, O - Z)
-      DIMENSION TS(80),CS(0:14),QX(0:14),QY(0:14)
+      DIMENSION TS(80),CS(0:14),WS(0:14)
       DIMENSION AJM(0:14),AJMD(0:14)
 C
       FX=0.D0
       FY=0.D0
       FZ=0.D0
+C
+      DPDX=-Y*RHOI*RHOI
+      DPDY= X*RHOI*RHOI
+      XRI=X*RHOI
+      YRI=Y*RHOI
 C
       DO 2 n=1,5
          AKN=dabs(TS(75+n))
@@ -1017,8 +1024,10 @@ C
             AKNRI=1.D0/AKNR
          endif
 C
-         CHZ=dcosh(Z*AKN)
-         SHZ=dsinh(Z*AKN)
+         EZ=DEXP(Z*AKN)
+         EZI=1.D0/EZ
+         CHZ=0.5D0*(EZ+EZI)
+         SHZ=0.5D0*(EZ-EZI)
 C
          CALL BESSJ14_TS07D(AKNR, AJM) !!! all orders in one call
          DO 3 m=1,14
@@ -1026,18 +1035,20 @@ C
  3       CONTINUE
          AJMD(0)=-AJM(1)
 C
-         AXR=AKN*X*RHOI
-         AYR=AKN*Y*RHOI
+         SR=0.D0
+         SP=0.D0
+         SZ=0.D0
          DO 4 m=0,14
-            HX=QX(m)*SHZ*AJM(m)-AXR*CS(m)*SHZ*AJMD(m)
-            HY=QY(m)*SHZ*AJM(m)-AYR*CS(m)*SHZ*AJMD(m)
-            HZ=-AKN*CS(m)*CHZ*AJM(m)
-C
-            L=n+5*m
-            FX=FX+HX*TS(L)
-            FY=FY+HY*TS(L)
-            FZ=FZ+HZ*TS(L)
+            T=TS(n+5*m)
+            TC=T*CS(m)
+            SR=SR+TC*AJMD(m)
+            SZ=SZ+TC*AJM(m)
+            SP=SP+T*WS(m)*AJM(m)
  4       CONTINUE
+         DUDR=AKN*SR
+         FX=FX-SHZ*(DUDR*XRI+SP*DPDX)
+         FY=FY-SHZ*(DUDR*YRI+SP*DPDY)
+         FZ=FZ-AKN*CHZ*SZ
  2    CONTINUE
       RETURN
       END
