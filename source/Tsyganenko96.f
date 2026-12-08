@@ -467,7 +467,8 @@ C
 C
         DIMENSION A(15),RP(3),RR(3),P(3),R(3),SQPR(3,3),SZRK(3),CZRK(3)
 C
-      SAVE M,RP,RR,SQPR
+      DIMENSION WX(3,3),WY(3,3),WZ(3,3)
+      SAVE M,RP,RR,SQPR,WX,WY,WZ
 C
       DATA A/-8.411078731d0,5932254.951d0,-9073284.93d0,-11.68794634d0,
      * 6027598.824d0,-9218378.368d0,-6.508798398d0,-11824.42793d0,
@@ -493,13 +494,17 @@ C
             RP(I)=1.D0/P(I)
   11        RR(I)=1.D0/R(I)
 C
+C   WEIGHTS OF THE TERMS (COEFFICIENT TIMES THE SCALE FACTOR)
+           L=0
            DO 12 I=1,3
            DO 12 K=1,3
-  12         SQPR(K,I)=DSQRT(RP(I)**2+RR(K)**2)
+             SQPR(K,I)=DSQRT(RP(I)**2+RR(K)**2)
+             L=L+1
+             WX(K,I)=-A(L)*SQPR(K,I)
+             WY(K,I)=A(L)*RP(I)
+  12         WZ(K,I)=-A(L)*RR(K)
 C
   111   CONTINUE
-C
-            L=0
 C
                BX=0.d0
                BY=0.d0
@@ -518,15 +523,12 @@ C
 C
                 DO 2 K=1,3
                       EPR=DEXP(X*SQPR(K,I))
+                      EC=EPR*CYPI
 C
-                     HX=-SQPR(K,I)*EPR*CYPI*SZRK(K)
-                     HY=RP(I)*EPR*SYPI*SZRK(K)
-                     HZ=-RR(K)*EPR*CYPI*CZRK(K)
-             L=L+1
-c
-          BX=BX+A(L)*HX
-          BY=BY+A(L)*HY
-          BZ=BZ+A(L)*HZ
+C   TERMS  A*(-SQPR*EPR*CYPI*SZRK, RP*EPR*SYPI*SZRK, -RR*EPR*CYPI*CZRK)
+          BX=BX+WX(K,I)*EC*SZRK(K)
+          BY=BY+WY(K,I)*EPR*SYPI*SZRK(K)
+          BZ=BZ+WZ(K,I)*EC*CZRK(K)
   2   CONTINUE
 C
       RETURN
@@ -1000,12 +1002,13 @@ c    harmonics (A(1)-A(36).
 c  The 12 nonlinear parameters (A(37)-A(48) are the scales Pi,Ri,Qi,and Si
 C   entering the arguments of exponents, sines, and cosines in each of the
 C   18 "Cartesian" harmonics
-C  ID (1 TO 3) NUMBERS THE COEFFICIENT SETS A, FOR WHICH THE COEFFICIENTS OF
-C   X IN THE EXPONENTS ARE KEPT BETWEEN CALLS
+C  ID (1 TO 3) NUMBERS THE COEFFICIENT SETS A, FOR WHICH THE WEIGHTS OF THE
+C   TERMS ARE KEPT BETWEEN CALLS
 C
 C  The sines, cosines and exponents are computed once for each distinct
-C   argument; terms and their order in the sums are those of the original
-C   code
+C   argument. The factors of each term that do not depend on the position
+C   (the pair of coefficients with the tilt factor, the scales) are combined
+C   into one weight per component, kept until SPS changes.
 C - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 C
 	 IMPLICIT  REAL * 8  (A - H, O - Z)
@@ -1014,92 +1017,80 @@ C
          DIMENSION A(48)
          DIMENSION CYP(3),SYP(3),CYQ(3),SYQ(3),SZR(3),CZR(3),SZS(3),
      *     CZS(3)
-         DIMENSION SQPR(3,3,NID),SQQS(3,3,NID),IDONE(NID)
-         SAVE SQPR,SQQS,IDONE,SPSO,CPS,S3PS
-         DATA IDONE /NID*0/, SPSO /1.D30/
+         DIMENSION SQ(3,3,2,NID),RY(3,2,NID),RZ(3,2,NID),SPSO(NID)
+         DIMENSION WX(3,3,2,NID),WY(3,3,2,NID),WZ(3,3,2,NID)
+         SAVE SQ,RY,RZ,SPSO,WX,WY,WZ
+         DATA SPSO /NID*1.D30/
 C
-         IF (IDONE(ID).EQ.0) THEN
-           IDONE(ID)=1
-           DO 5 I=1,3
-             P=A(36+I)
-             Q=A(42+I)
-             DO 5 K=1,3
-               R=A(39+K)
-               S=A(45+K)
-               SQPR(K,I,ID)=DSQRT(1.D0/P**2+1.D0/R**2)
-               SQQS(K,I,ID)=DSQRT(1.D0/Q**2+1.D0/S**2)
-  5        CONTINUE
-         ENDIF
-C
-         IF (SPS.NE.SPSO) THEN
-          SPSO=SPS
+         IF (SPS.NE.SPSO(ID)) THEN
+          SPSO(ID)=SPS
           CPS=DSQRT(1.D0-SPS**2)
           S3PS=4.D0*CPS**2-1.D0   
 c!  THIS IS SIN(3*PS)/SIN(PS)
+C   INDEX 1: SCALES P (Y) AND R (Z) OF THE 1ST SUM, 2: Q AND S OF THE 2ND
+          DO 4 I=1,3
+            RY(I,1,ID)=1.D0/A(36+I)
+            RZ(I,1,ID)=1.D0/A(39+I)
+            RY(I,2,ID)=1.D0/A(42+I)
+            RZ(I,2,ID)=1.D0/A(45+I)
+  4       CONTINUE
+          L=0
+          DO 5 M=1,2
+          DO 5 I=1,3
+          DO 5 K=1,3
+            SQIK=DSQRT(RY(I,M,ID)**2+RZ(K,M,ID)**2)
+            SQ(K,I,M,ID)=SQIK
+            IF (M.EQ.1) THEN
+              C=A(L+1)+A(L+2)*CPS
+              WX(K,I,M,ID)=-C*SQIK
+              WY(K,I,M,ID)=C*RY(I,M,ID)
+              WZ(K,I,M,ID)=-C*RZ(K,M,ID)
+            ELSE
+              C=(A(L+1)+A(L+2)*S3PS)*SPS
+              WX(K,I,M,ID)=-C*SQIK
+              WY(K,I,M,ID)=C*RY(I,M,ID)
+              WZ(K,I,M,ID)=C*RZ(K,M,ID)
+            ENDIF
+            L=L+2
+  5       CONTINUE
          ENDIF
 C
          DO 6 I=1,3
-           CYP(I)=DCOS(Y/A(36+I))
-           SYP(I)=DSIN(Y/A(36+I))
-           CYQ(I)=DCOS(Y/A(42+I))
-           SYQ(I)=DSIN(Y/A(42+I))
-           SZR(I)=DSIN(Z/A(39+I))
-           CZR(I)=DCOS(Z/A(39+I))
-           SZS(I)=DSIN(Z/A(45+I))
-           CZS(I)=DCOS(Z/A(45+I))
+           CYP(I)=DCOS(Y*RY(I,1,ID))
+           SYP(I)=DSIN(Y*RY(I,1,ID))
+           CYQ(I)=DCOS(Y*RY(I,2,ID))
+           SYQ(I)=DSIN(Y*RY(I,2,ID))
+           SZR(I)=DSIN(Z*RZ(I,1,ID))
+           CZR(I)=DCOS(Z*RZ(I,1,ID))
+           SZS(I)=DSIN(Z*RZ(I,2,ID))
+           CZS(I)=DCOS(Z*RZ(I,2,ID))
   6      CONTINUE
+C
+C    1ST SUM ("PERP." SYMMETRY):
+C     HX=-SQPR*EPR*CY*SZ,  HY=EPR/P*SY*SZ,  HZ=-EPR/R*CY*CZ
 C
            HX=0.D0
            HY=0.D0
            HZ=0.D0
-           L=0
-C
-C    1ST SUM ("PERP." SYMMETRY)
-C
              DO 2 I=1,3
-                  P=A(36+I)
               DO 2 K=1,3
-                   R=A(39+K)
-                   SQ=SQPR(K,I,ID)
-                   EPR=DEXP(X*SQ)
-C
-                   DX=-SQ*EPR*CYP(I)*SZR(K)
-                   DY=EPR/P*SYP(I)*SZR(K)
-                   DZ=-EPR/R*CYP(I)*CZR(K)
-                   HX=HX+A(L+1)*DX
-                   HY=HY+A(L+1)*DY
-                   HZ=HZ+A(L+1)*DZ
-                   DX=DX*CPS
-                   DY=DY*CPS
-                   DZ=DZ*CPS
-                   HX=HX+A(L+2)*DX
-                   HY=HY+A(L+2)*DY
-                   HZ=HZ+A(L+2)*DZ
-                   L=L+2
+                   E=DEXP(X*SQ(K,I,1,ID))
+                   EC=E*CYP(I)
+                   HX=HX+WX(K,I,1,ID)*EC*SZR(K)
+                   HY=HY+WY(K,I,1,ID)*E*SYP(I)*SZR(K)
+                   HZ=HZ+WZ(K,I,1,ID)*EC*CZR(K)
   2   CONTINUE
 C
-C    2ND SUM ("PARALL." SYMMETRY)
+C    2ND SUM ("PARALL." SYMMETRY):
+C     HX=-SPS*SQQS*EQS*CY*CZ,  HY=SPS*EQS/Q*SY*CZ,  HZ=SPS*EQS/S*CY*SZ
 C
              DO 3 I=1,3
-                  Q=A(42+I)
               DO 3 K=1,3
-                   S=A(45+K)
-                   SQ=SQQS(K,I,ID)
-                   EQS=DEXP(X*SQ)
-C
-                   DX=-SPS*SQ*EQS*CYQ(I)*CZS(K)
-                   DY=SPS*EQS/Q*SYQ(I)*CZS(K)
-                   DZ=SPS*EQS/S*CYQ(I)*SZS(K)
-                   HX=HX+A(L+1)*DX
-                   HY=HY+A(L+1)*DY
-                   HZ=HZ+A(L+1)*DZ
-                   DX=DX*S3PS
-                   DY=DY*S3PS
-                   DZ=DZ*S3PS
-                   HX=HX+A(L+2)*DX
-                   HY=HY+A(L+2)*DY
-                   HZ=HZ+A(L+2)*DZ
-                   L=L+2
+                   E=DEXP(X*SQ(K,I,2,ID))
+                   EC=E*CYQ(I)
+                   HX=HX+WX(K,I,2,ID)*EC*CZS(K)
+                   HY=HY+WY(K,I,2,ID)*E*SYQ(I)*CZS(K)
+                   HZ=HZ+WZ(K,I,2,ID)*EC*SZS(K)
   3   CONTINUE
 C
          RETURN
@@ -1875,8 +1866,9 @@ C
       DIMENSION P1(4),R1(4),Q1(4),S1(4),RP(4),RR(4),RQ(4),RS(4)
       DIMENSION SQPR(4,4),SQQS(4,4),CYP(4),SYP(4),CYQ(4),SYQ(4),
      *  SZR(4),CZR(4),SZS(4),CZS(4)
-      SAVE INIT,RP,RR,RQ,RS,SQPR,SQQS
-      DATA INIT /0/
+      DIMENSION WX(4,4,2),WY(4,4,2),WZ(4,4,2)
+      SAVE PSO,RP,RR,RQ,RS,SQPR,SQQS,WX,WY,WZ
+      DATA PSO /1.D30/
 C
       EQUIVALENCE (P1(1),A(65)),(R1(1),A(69)),(Q1(1),A(73)),
      * (S1(1),A(77))
@@ -1903,24 +1895,35 @@ C
      * 990.2795225d0,2.319489258d0,4.555148484d0,9.691185703d0,
      : 591.8280358d0/
 C
-         IF (INIT.EQ.0) THEN
-         INIT=1
+C   THE FACTORS OF EACH TERM THAT DO NOT DEPEND ON THE POSITION ARE
+C    COMBINED INTO ONE WEIGHT PER COMPONENT, KEPT UNTIL THE TILT CHANGES
+         IF (PS.NE.PSO) THEN
+         PSO=PS
+         CALL TILT_SINCOS(PS,SPS,CPS)
+         S3PS=4.D0*CPS**2-1.D0
          DO 11 I=1,4
           RP(I)=1.D0/P1(I)
           RR(I)=1.D0/R1(I)
           RQ(I)=1.D0/Q1(I)
  11       RS(I)=1.D0/S1(I)
-         DO 12 I=1,4
-         DO 12 K=1,4
-          SQPR(K,I)=DSQRT(RP(I)**2+RR(K)**2)
- 12       SQQS(K,I)=DSQRT(RQ(I)**2+RS(K)**2)
+          L=0
+          DO 12 I=1,4
+          DO 12 K=1,4
+           SQPR(K,I)=DSQRT(RP(I)**2+RR(K)**2)
+           C=A(L+1)+A(L+2)*CPS
+           WX(K,I,1)=-C*SQPR(K,I)
+           WY(K,I,1)=C*RP(I)
+           WZ(K,I,1)=-C*RR(K)
+ 12        L=L+2
+          DO 14 I=1,4
+          DO 14 K=1,4
+           SQQS(K,I)=DSQRT(RQ(I)**2+RS(K)**2)
+           C=(A(L+1)+A(L+2)*S3PS)*SPS
+           WX(K,I,2)=-C*SQQS(K,I)
+           WY(K,I,2)=C*RQ(I)
+           WZ(K,I,2)=C*RS(K)
+ 14        L=L+2
          ENDIF
-C
-         BX=0.D0
-         BY=0.D0
-         BZ=0.D0
-         CALL TILT_SINCOS(PS,SPS,CPS)
-         S3PS=4.D0*CPS**2-1.D0
 C
          DO 13 I=1,4
           CYP(I)=DCOS(Y*RP(I))
@@ -1932,46 +1935,31 @@ C
           SZS(I)=DSIN(Z*RS(I))
  13       CZS(I)=DCOS(Z*RS(I))
 C
-          L=0
+C    1ST SUM ("PERP." SYMMETRY):
+C     HX=-SQPR*EPR*CY*SZ,  HY=RP*EPR*SY*SZ,  HZ=-RR*EPR*CY*CZ
 C
-C    1ST SUM ("PERP." SYMMETRY)
-C
+         BX=0.D0
+         BY=0.D0
+         BZ=0.D0
              DO 2 I=1,4
                 DO 2 K=1,4
-                        EPR=DEXP(X*SQPR(K,I))
-                         HX=-SQPR(K,I)*EPR*CYP(I)*SZR(K)
-                         HY=RP(I)*EPR*SYP(I)*SZR(K)
-                         HZ=-RR(K)*EPR*CYP(I)*CZR(K)
-       BX=BX+A(L+1)*HX
-       BY=BY+A(L+1)*HY
-       BZ=BZ+A(L+1)*HZ
-                         HX=HX*CPS
-                         HY=HY*CPS
-                         HZ=HZ*CPS
-       BX=BX+A(L+2)*HX
-       BY=BY+A(L+2)*HY
-       BZ=BZ+A(L+2)*HZ
-       L=L+2
+                   E=DEXP(X*SQPR(K,I))
+                   EC=E*CYP(I)
+                   BX=BX+WX(K,I,1)*EC*SZR(K)
+                   BY=BY+WY(K,I,1)*E*SYP(I)*SZR(K)
+                   BZ=BZ+WZ(K,I,1)*EC*CZR(K)
   2   CONTINUE
 C
-C    2ND SUM ("PARALL." SYMMETRY)
+C    2ND SUM ("PARALL." SYMMETRY):
+C     HX=-SPS*SQQS*EQS*CY*CZ,  HY=SPS*RQ*EQS*SY*CZ,  HZ=SPS*RS*EQS*CY*SZ
 C
              DO 3 I=1,4
                 DO 3 K=1,4
-                        EQS=DEXP(X*SQQS(K,I))
-                         HX=-SPS*SQQS(K,I)*EQS*CYQ(I)*CZS(K)
-                         HY=SPS*RQ(I)*EQS*SYQ(I)*CZS(K)
-                         HZ=SPS*RS(K)*EQS*CYQ(I)*SZS(K)
-       BX=BX+A(L+1)*HX
-       BY=BY+A(L+1)*HY
-       BZ=BZ+A(L+1)*HZ
-                         HX=HX*S3PS
-                         HY=HY*S3PS
-                         HZ=HZ*S3PS
-       BX=BX+A(L+2)*HX
-       BY=BY+A(L+2)*HY
-       BZ=BZ+A(L+2)*HZ
-       L=L+2
+                   E=DEXP(X*SQQS(K,I))
+                   EC=E*CYQ(I)
+                   BX=BX+WX(K,I,2)*EC*CZS(K)
+                   BY=BY+WY(K,I,2)*E*SYQ(I)*CZS(K)
+                   BZ=BZ+WZ(K,I,2)*EC*SZS(K)
   3   CONTINUE
 C
          RETURN
@@ -2012,8 +2000,10 @@ C
          DIMENSION A(24)
          DIMENSION SQPR(2,2),SQQS(2,2),CYP(2),SYP(2),CYQ(2),SYQ(2),
      *     SZR(2),CZR(2),SZS(2),CZS(2)
-         SAVE INIT,SQPR,SQQS
-         DATA INIT /0/
+         DIMENSION RP(2),RR(2),RQ(2),RS(2)
+         DIMENSION WX(2,2,2),WY(2,2,2),WZ(2,2,2)
+         SAVE PSO,RP,RR,RQ,RS,SQPR,SQQS,WX,WY,WZ
+         DATA PSO /1.D30/
 C
          EQUIVALENCE(P(1),A(17)),(R(1),A(19)),(Q(1),A(21)),(S(1),A(23))
          DATA A/-111.6371348d0,124.5402702d0,110.3735178d0,
@@ -2024,71 +2014,72 @@ C
      * 10.09021632d0,6.340382460d0,14.40432686d0,12.71023437d0,
      : 12.83966657d0/
 C
-         IF (INIT.EQ.0) THEN
-           INIT=1
+C   THE FACTORS OF EACH TERM THAT DO NOT DEPEND ON THE POSITION ARE
+C    COMBINED INTO ONE WEIGHT PER COMPONENT, KEPT UNTIL THE TILT CHANGES
+         IF (PS.NE.PSO) THEN
+           PSO=PS
+           CALL TILT_SINCOS(PS,SPS,CPS)
+           S3PS=4.D0*CPS**2-1.D0   
+c!  THIS IS SIN(3*PS)/SIN(PS)
+           DO 4 I=1,2
+             RP(I)=1.D0/P(I)
+             RR(I)=1.D0/R(I)
+             RQ(I)=1.D0/Q(I)
+  4          RS(I)=1.D0/S(I)
+           L=0
            DO 5 I=1,2
            DO 5 K=1,2
              SQPR(K,I)=DSQRT(1.D0/P(I)**2+1.D0/R(K)**2)
-  5          SQQS(K,I)=DSQRT(1.D0/Q(I)**2+1.D0/S(K)**2)
+             C=A(L+1)+A(L+2)*CPS
+             WX(K,I,1)=-C*SQPR(K,I)
+             WY(K,I,1)=C*RP(I)
+             WZ(K,I,1)=-C*RR(K)
+  5          L=L+2
+           DO 7 I=1,2
+           DO 7 K=1,2
+             SQQS(K,I)=DSQRT(1.D0/Q(I)**2+1.D0/S(K)**2)
+             C=(A(L+1)+A(L+2)*S3PS)*SPS
+             WX(K,I,2)=-C*SQQS(K,I)
+             WY(K,I,2)=C*RQ(I)
+             WZ(K,I,2)=C*RS(K)
+  7          L=L+2
          ENDIF
 C
-            CALL TILT_SINCOS(PS,SPS,CPS)
-            S3PS=4.D0*CPS**2-1.D0   
-c!  THIS IS SIN(3*PS)/SIN(PS)
-C
          DO 6 I=1,2
-           CYP(I)=DCOS(Y/P(I))
-           SYP(I)=DSIN(Y/P(I))
-           CYQ(I)=DCOS(Y/Q(I))
-           SYQ(I)=DSIN(Y/Q(I))
-           SZR(I)=DSIN(Z/R(I))
-           CZR(I)=DCOS(Z/R(I))
-           SZS(I)=DSIN(Z/S(I))
-  6        CZS(I)=DCOS(Z/S(I))
+           CYP(I)=DCOS(Y*RP(I))
+           SYP(I)=DSIN(Y*RP(I))
+           CYQ(I)=DCOS(Y*RQ(I))
+           SYQ(I)=DSIN(Y*RQ(I))
+           SZR(I)=DSIN(Z*RR(I))
+           CZR(I)=DCOS(Z*RR(I))
+           SZS(I)=DSIN(Z*RS(I))
+  6        CZS(I)=DCOS(Z*RS(I))
+C
+C    1ST SUM ("PERP." SYMMETRY):
+C     HX=-SQPR*EPR*CY*SZ,  HY=EPR/P*SY*SZ,  HZ=-EPR/R*CY*CZ
 C
            HX=0.D0
            HY=0.D0
            HZ=0.D0
-           L=0
-C
-C    1ST SUM ("PERP." SYMMETRY)
-C
              DO 2 I=1,2
                DO 2 K=1,2
-                        EPR=DEXP(X*SQPR(K,I))
-                         DX=-SQPR(K,I)*EPR*CYP(I)*SZR(K)
-                         DY=EPR/P(I)*SYP(I)*SZR(K)
-                         DZ=-EPR/R(K)*CYP(I)*CZR(K)
-                         HX=HX+A(L+1)*DX
-                         HY=HY+A(L+1)*DY
-                         HZ=HZ+A(L+1)*DZ
-                         DX=DX*CPS
-                         DY=DY*CPS
-                         DZ=DZ*CPS
-                         HX=HX+A(L+2)*DX
-                         HY=HY+A(L+2)*DY
-                         HZ=HZ+A(L+2)*DZ
-                         L=L+2
+                   E=DEXP(X*SQPR(K,I))
+                   EC=E*CYP(I)
+                   HX=HX+WX(K,I,1)*EC*SZR(K)
+                   HY=HY+WY(K,I,1)*E*SYP(I)*SZR(K)
+                   HZ=HZ+WZ(K,I,1)*EC*CZR(K)
   2   CONTINUE
 C
-C    2ND SUM ("PARALL." SYMMETRY)
+C    2ND SUM ("PARALL." SYMMETRY):
+C     HX=-SPS*SQQS*EQS*CY*CZ,  HY=SPS*EQS/Q*SY*CZ,  HZ=SPS*EQS/S*CY*SZ
 C
              DO 3 I=1,2
                DO 3 K=1,2
-                        EQS=DEXP(X*SQQS(K,I))
-                         DX=-SPS*SQQS(K,I)*EQS*CYQ(I)*CZS(K)
-                         DY=SPS*EQS/Q(I)*SYQ(I)*CZS(K)
-                         DZ=SPS*EQS/S(K)*CYQ(I)*SZS(K)
-                         HX=HX+A(L+1)*DX
-                         HY=HY+A(L+1)*DY
-                         HZ=HZ+A(L+1)*DZ
-                         DX=DX*S3PS
-                         DY=DY*S3PS
-                         DZ=DZ*S3PS
-                         HX=HX+A(L+2)*DX
-                         HY=HY+A(L+2)*DY
-                         HZ=HZ+A(L+2)*DZ
-                         L=L+2
+                   E=DEXP(X*SQQS(K,I))
+                   EC=E*CYQ(I)
+                   HX=HX+WX(K,I,2)*EC*CZS(K)
+                   HY=HY+WY(K,I,2)*E*SYQ(I)*CZS(K)
+                   HZ=HZ+WZ(K,I,2)*EC*SZS(K)
   3   CONTINUE
 C
          RETURN
