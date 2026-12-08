@@ -67,6 +67,8 @@ C
 c-mk-c       DOUBLE PRECISION F,DER
        real*8 F,DER,tilt
       COMMON /dip_ang/tilt
+C IT89BOB NOT 0: T89CBOBERG HAS SINCE LOADED ITS OWN PARAMETERS INTO T89
+      COMMON /T89_BOBERG/IT89BOB
         DATA PARAM/-116.53,-10719.,42.375,59.753,-11363.,1.7844,30.268,
      * -0.35372E-01,-0.66832E-01,0.16456E-01,-1.3024,0.16529E-02,
      * 0.20293E-02,20.289,-0.25203E-01,224.91,-9234.8,22.788,7.8813,
@@ -101,10 +103,11 @@ C
       ps=tilt*4.D0*ATAN(1.D0)/180.d0
 c
          id=0
-         IF (IOP.NE.IOPT) THEN
+         IF (IOP.NE.IOPT .OR. IT89BOB.NE.0) THEN
 C
             ID=1
             IOP=IOPT
+            IT89BOB=0
             DO 1 I=1,30
    1        A(I)=PARAM(I,IOPT)
 C
@@ -283,23 +286,30 @@ C
        A9T=AK9/3.D0
        YNP=RPI/YN*0.5D0
        YND=2.D0*YN
+       RDYP=1.D0/P
+       RDYP2=RDYP**2
 C
   3      CONTINUE
 C
            X  = XI(1)
            Y  = XI(2)
            Z  = XI(3)
+C
+C   TERMS THAT DEPEND ON THE TILT ANGLE ONLY: KEPT FROM THE LAST CALL
+C    (TILT_SINCOS FOR THE SINE; THE COSINE AS IT ALWAYS WAS IN T89)
+C
+         IF (ID.EQ.1 .OR. XI(4).NE.TILT) THEN
            TILT=XI(4)
-               TLT2=TILT**2
-           SPS = DSIN(TILT)
+           TLT2=TILT**2
+           CALL TILT_SINCOS(TILT,SPS,CPS)
            CPS = DSQRT (1.0D0 - SPS ** 2)
+           TPS=SPS/CPS
+           HTP=TPS*0.5D0
+         ENDIF
 C
        X2=X*X
        Y2=Y*Y
        Z2=Z*Z
-       TPS=SPS/CPS
-       HTP=TPS*0.5D0
-       GSP=G*SPS
        XSM=X*CPS-Z*SPS
        ZSM=X*SPS+Z*CPS
 C
@@ -367,17 +377,29 @@ C
        RDSQ=DSQRT(RDSQ2)
        V=0.5D0*(1.D0-XSMX*RDSQ)
        DVX=HXLW2M*RDSQ*RDSQ2
-       OM=DSQRT(DSQRT(XSM2+16.D0)-XSM)
-       OMS=-OM/(OM*OM+XSM)*0.5D0
-       RDY=1.D0/(P+Q*OM)
-       OMSV=OMS*V
-       RDY2=RDY**2
+C
+C   DY=P+Q*OM; WITH Q=0, AS IN ALL SETS OF PARAMETERS OF T89C, IT IS P
+C
+       IF (Q.NE.0.D0) THEN
+         OM=DSQRT(DSQRT(XSM2+16.D0)-XSM)
+         OMS=-OM/(OM*OM+XSM)*0.5D0
+         RDY=1.D0/(P+Q*OM)
+         OMSV=OMS*V
+         RDY2=RDY**2
+       ELSE
+         RDY=RDYP
+         RDY2=RDYP2
+       ENDIF
        FY=1.D0/(1.D0+Y2*RDY2)
        W=V*FY
        YFY1=2.D0*FY*Y2*RDY2
        FYPR=YFY1*RDY
        FYDY=FYPR*FY
-       DWX=DVX*FY+FYDY*Q*OMSV
+       IF (Q.NE.0.D0) THEN
+         DWX=DVX*FY+FYDY*Q*OMSV
+       ELSE
+         DWX=DVX*FY
+       ENDIF
        YDWY=-V*YFY1*FY
        DDY=DBLDEL*Y
        ATT=AT+T

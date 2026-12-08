@@ -550,41 +550,154 @@ C-----------------------------------------------------------------------
       END
 C
 C-----------------------------------------------------------------------
-C K(Bm) and dK/dBm for samples f(i1:i2) at spacing h, with B linear in
-C each interval (exact integral of the square root)
+C K(Bm) and dK/dBm for refined samples f(i1:i2) at spacing h, with the
+C coarse samples at multiples of LC_NREF.
+C Where sqrt(Bm-B) is smooth over a coarse step, that is where Bm-B is
+C positive at its ends and middle and varies by at most KQ times its
+C smallest value there, the step is integrated with Simpson's rule on
+C these three samples. Elsewhere, near the mirror points, where the
+C square root has its singular derivative, B is taken as linear between
+C the refined samples and the square root integrated exactly (lc_ksum).
 C-----------------------------------------------------------------------
       SUBROUTINE lc_kint(f,i1,i2,h,Bm,K,dK)
       IMPLICIT NONE
-      INTEGER*4 i1,i2,i
-      REAL*8 f(0:*),h,Bm,K,dK,d1,d2,u1,u2,w
+      INCLUDE 'lstar_cache.inc'
+      REAL*8 KQ
+      PARAMETER (KQ=2.D0)
+      INTEGER*4 i1,i2,c,c1,c2,rs
+      REAL*8 f(0:*),h,Bm,K,dK,d0,d1,d2,dmin,g0,g1,g2
       K = 0.D0
       dK = 0.D0
-      d1 = Bm-f(i1)
-      u1 = SQRT(MAX(d1,0.D0))
-      DO i = i1+1,i2
-        d2 = Bm-f(i)
-        IF (d2.GT.0.D0 .AND. d1.GT.0.D0) THEN
-          u2 = SQRT(d2)
-          w = 1.D0/(u1+u2)
-          K = K+(d1+u1*u2+d2)*w
-          dK = dK+w
-          u1 = u2
-        ELSE IF (d2.GT.0.D0) THEN
-          u2 = SQRT(d2)
-          w = d2/(d2-d1)
-          K = K+w*u2
-          dK = dK+w/u2
-          u1 = u2
-        ELSE IF (d1.GT.0.D0) THEN
-          w = d1/(d1-d2)
-          K = K+w*u1
-          dK = dK+w/u1
-          u1 = 0.D0
+      c1 = ((i1+LC_NREF-1)/LC_NREF)*LC_NREF
+      c2 = (i2/LC_NREF)*LC_NREF
+      rs = i1
+      DO c = c1,c2-LC_NREF,LC_NREF
+        d0 = Bm-f(c)
+        d1 = Bm-f(c+LC_NREF/2)
+        d2 = Bm-f(c+LC_NREF)
+        dmin = MIN(d0,d1,d2)
+        IF (dmin.GT.0.D0 .AND. MAX(d0,d1,d2)-dmin.LE.KQ*dmin) THEN
+          IF (c.GT.rs) CALL lc_ksum(f,rs,c,Bm,K,dK)
+          g0 = SQRT(d0)
+          g1 = SQRT(d1)
+          g2 = SQRT(d2)
+C in the units of lc_ksum: K/(h*2/3) and dK/h
+          K = K+(g0+4.D0*g1+g2)*(LC_NREF/4)
+          dK = dK+(1.D0/g0+4.D0/g1+1.D0/g2)*(LC_NREF/12.D0)
+          rs = c+LC_NREF
         ENDIF
-        d1 = d2
       ENDDO
+      IF (i2.GT.rs) CALL lc_ksum(f,rs,i2,Bm,K,dK)
       K = K*h*2.D0/3.D0
       dK = dK*h
+      END
+C
+C-----------------------------------------------------------------------
+C Adds to K and dK the sums of lc_kint over f(i1:i2), with B linear in
+C each interval (exact integral of the square root). The square roots
+C and the terms of the intervals inside the well are computed in blocks,
+C in loops without branches that the compiler can vectorise; the terms
+C are then added in order, and the ends of the well done one by one.
+C-----------------------------------------------------------------------
+      SUBROUTINE lc_ksum(f,i1,i2,Bm,K,dK)
+      IMPLICIT NONE
+      INTEGER*4 NB
+      PARAMETER (NB=256)
+      INTEGER*4 i1,i2,i,j,m
+      REAL*8 f(0:*),Bm,K,dK,w,sk,sd
+      REAL*8 d(0:NB),u(0:NB),tk(NB),td(NB)
+C (sums in local variables: the compiler keeps them in registers)
+      sk = 0.D0
+      sd = 0.D0
+      DO j = i1,i2-1,NB
+        m = MIN(NB,i2-j)
+!GCC$ vector
+        DO i = 0,m
+          d(i) = Bm-f(j+i)
+          u(i) = SQRT(MAX(d(i),0.D0))
+        ENDDO
+C both ends inside (B<Bm); used only where that holds
+!GCC$ vector
+        DO i = 1,m
+          td(i) = 1.D0/(u(i-1)+u(i))
+          tk(i) = (d(i-1)+u(i-1)*u(i)+d(i))*td(i)
+        ENDDO
+        DO i = 1,m
+          IF (d(i).GT.0.D0 .AND. d(i-1).GT.0.D0) THEN
+            sk = sk+tk(i)
+            sd = sd+td(i)
+          ELSE IF (d(i).GT.0.D0) THEN
+            w = d(i)/(d(i)-d(i-1))
+            sk = sk+w*u(i)
+            sd = sd+w/u(i)
+          ELSE IF (d(i-1).GT.0.D0) THEN
+            w = d(i-1)/(d(i-1)-d(i))
+            sk = sk+w*u(i-1)
+            sd = sd+w/u(i-1)
+          ENDIF
+        ENDDO
+      ENDDO
+      K = K+sk
+      dK = dK+sd
+      END
+C
+C-----------------------------------------------------------------------
+C lc_kint on the whole of cached line l. The samples at either end with
+C B>=Bm add nothing to K and dK. B is monotonic there (lc_ka, lc_kb), so
+C their extent is found by bisection and lc_kint only runs in between,
+C with the same result. K at the foot field, which every lc_solve and
+C most lc_side need, is kept with the line.
+C-----------------------------------------------------------------------
+      SUBROUTINE lc_kline(l,Bm,K,dK)
+      IMPLICIT NONE
+      INCLUDE 'lstar_cache.inc'
+      INTEGER*4 l,io,i1,i2,lo,hi,m
+      REAL*8 Bm,K,dK
+      IF (Bm.EQ.lc_bfoot(l) .AND. lc_kfoot(l).GE.0.D0) THEN
+        K = lc_kfoot(l)
+        dK = lc_dkfoot(l)
+        RETURN
+      ENDIF
+      io = lc_off(l)
+C i1: last sample of 0..lc_ka with B>=Bm on all of 0..i1 (0 if none)
+      i1 = lc_ka(l)
+      IF (lc_pool(io+i1).LT.Bm) THEN
+        lo = 0
+        hi = i1
+        IF (lc_pool(io).LT.Bm) hi = 0
+10      IF (hi-lo.GT.1) THEN
+          m = (lo+hi)/2
+          IF (lc_pool(io+m).LT.Bm) THEN
+            hi = m
+          ELSE
+            lo = m
+          ENDIF
+          GOTO 10
+        ENDIF
+        i1 = lo
+      ENDIF
+C i2: first sample of lc_kb..lc_n with B>=Bm on all of i2..lc_n
+      i2 = lc_kb(l)
+      IF (lc_pool(io+i2).LT.Bm) THEN
+        lo = i2
+        hi = lc_n(l)
+        IF (lc_pool(io+hi).LT.Bm) lo = hi
+20      IF (hi-lo.GT.1) THEN
+          m = (lo+hi)/2
+          IF (lc_pool(io+m).LT.Bm) THEN
+            lo = m
+          ELSE
+            hi = m
+          ENDIF
+          GOTO 20
+        ENDIF
+        i2 = hi
+      ENDIF
+      CALL lc_kint(lc_pool(io),i1,MAX(i1,i2),lc_h(l),Bm,K,dK)
+      IF (Bm.EQ.lc_bfoot(l)) THEN
+        lc_kfoot(l) = K
+        lc_dkfoot(l) = dK
+      ENDIF
       END
 C
 C-----------------------------------------------------------------------
@@ -693,6 +806,7 @@ C
       lc_lj(l) = j
       lc_off(l) = lc_npool+1
       lc_n(l) = 0
+      lc_kfoot(l) = -1.D0
 C
       th = j*lc_dth
       ph = 2.D0*pi*(i-1)/lc_nphi
@@ -744,6 +858,21 @@ C
       ENDDO
       lc_bmin(l) = lc_parmin(lc_pool(io),kmin,nf)
       lc_kmin(l) = kmin
+      lc_ka(l) = nf
+      DO k = 1,nf
+        IF (lc_pool(io+k).GT.lc_pool(io+k-1)) THEN
+          lc_ka(l) = k-1
+          GOTO 20
+        ENDIF
+      ENDDO
+20    lc_kb(l) = 0
+      DO k = nf-1,0,-1
+        IF (lc_pool(io+k).GT.lc_pool(io+k+1)) THEN
+          lc_kb(l) = k+1
+          GOTO 30
+        ENDIF
+      ENDDO
+30    CONTINUE
       END
 C
 C-----------------------------------------------------------------------
@@ -759,8 +888,7 @@ C-----------------------------------------------------------------------
       IF (lc_n(l).EQ.0) RETURN
       is = -1
       IF (lc_bmin(l).GE.Bm0) RETURN
-      CALL lc_kint(lc_pool(lc_off(l)),0,lc_n(l),lc_h(l),
-     &     MIN(Bm0,lc_bfoot(l)),K,dK)
+      CALL lc_kline(l,MIN(Bm0,lc_bfoot(l)),K,dK)
       IF (K.GE.K0) is = 1
       END
 C
@@ -768,12 +896,15 @@ C-----------------------------------------------------------------------
 C Mirror field x on line (i,j) for invariant K0; Bm0 is the first guess.
 C ibif=1: bifurcated. ok=0: open line, or mirror point below the traced
 C part (then is=-1 in lc_side).
+C Newton's method, safeguarded by bisection. It converges quadratically,
+C so it stops once a step is below eps (relative): the error of x is
+C then of order eps**2, far below what L* and the mirror points need.
 C-----------------------------------------------------------------------
       SUBROUTINE lc_solve(i,j,Bm0,K0,x,ibif,ok)
       IMPLICIT NONE
       INCLUDE 'lstar_cache.inc'
       INTEGER*4 i,j,ok,l,it,io,ibif,lc_wells
-      REAL*8 Bm0,K0,a,b,x,xn,K,dK
+      REAL*8 Bm0,K0,a,b,x,xn,K,dK,eps
       ok = 0
       CALL lc_line(i,j,l)
       IF (lc_n(l).EQ.0) RETURN
@@ -782,12 +913,13 @@ C-----------------------------------------------------------------------
       IF (K0.GT.0.D0) THEN
         io = lc_off(l)
         b = lc_bfoot(l)
-        CALL lc_kint(lc_pool(io),0,lc_n(l),lc_h(l),b,K,dK)
+        CALL lc_kline(l,b,K,dK)
         IF (K.LT.K0) RETURN
+        eps = MIN(1.D-2*lc_tol,1.D-5)
         x = Bm0
         IF (x.LE.a .OR. x.GE.b) x = 0.5D0*(a+MIN(b,2.D0*a))
         DO it = 1,60
-          CALL lc_kint(lc_pool(io),0,lc_n(l),lc_h(l),x,K,dK)
+          CALL lc_kline(l,x,K,dK)
           IF (K.GT.K0) THEN
             b = x
           ELSE
@@ -796,9 +928,12 @@ C-----------------------------------------------------------------------
           xn = 0.5D0*(a+b)
           IF (dK.GT.0.D0) THEN
             xn = x-(K-K0)/dK
+C converged, even if x is (to rounding) the root and xn so at the end
+C of the bracket, which bisection would move away from again
+            IF (ABS(xn-x).LT.eps*x) GOTO 20
             IF (xn.LE.a .OR. xn.GE.b) xn = 0.5D0*(a+b)
           ENDIF
-          IF (ABS(xn-x).LT.1.D-9*x) GOTO 20
+          IF (ABS(xn-x).LT.eps*x) GOTO 20
           x = xn
         ENDDO
 20      CONTINUE

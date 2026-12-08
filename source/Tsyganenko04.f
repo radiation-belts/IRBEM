@@ -230,7 +230,7 @@ c
       YY=Y*XAPPA
       ZZ=Z*XAPPA
 C
-      SPS=DSIN(PS)
+      CALL TILT_SINCOS(PS,SPS,CPS)
 c
       X0=A0_X0/XAPPA
       AM=A0_A/XAPPA
@@ -430,6 +430,8 @@ C
       IMPLICIT  REAL * 8  (A - H, O - Z)
 C
       DIMENSION A(50)
+      SAVE PSO,ST1,CT1,ST2,CT2
+      DATA PSO /1.D30/
       DATA A/-901.2327248D0,895.8011176D0,817.6208321D0,-845.5880889D0,
      *-83.73539535D0,86.58542841D0,336.8781402D0,-329.3619944D0,
      *-311.2947120D0,
@@ -467,15 +469,18 @@ C
          T1  =A(49)
          T2  =A(50)
 C
-         CPS=DCOS(PS)
-         SPS=DSIN(PS)
+         CALL TILT_SINCOS(PS,SPS,CPS)
          S2PS=2.D0*CPS
 
 C
+C   THE ROTATIONS DEPEND ON THE TILT ONLY: KEPT FROM THE LAST CALL
+         IF (PS.NE.PSO) THEN
+           PSO=PS
            ST1=DSIN(PS*T1)
            CT1=DCOS(PS*T1)
            ST2=DSIN(PS*T2)
            CT2=DCOS(PS*T2)
+         ENDIF
 
             X1=X*CT1-Z*ST1
             Z1=X*ST1+Z*CT1
@@ -772,8 +777,7 @@ C
 C
 C  RH0,RH1,RH2, AND IEPS CONTROL THE TILT-RELATED DEFORMATION OF THE TAIL FIELD
 C
-      SPS=DSIN(PS)
-      CPS=DSQRT(1.D0-SPS**2)
+      CALL TILT_SINCOS(PS,SPS,CPS)
       R2=X**2+Y**2+Z**2
       R=SQRT(R2)
       ZR=Z/R
@@ -846,7 +850,7 @@ C
       XL=20.D0
       DXLDX=0.D0
 
-      SPS=DSIN(PS)
+      CALL TILT_SINCOS(PS,SPS,CPS)
       RHO2=Y**2+Z**2
       RHO=DSQRT(RHO2)
 
@@ -1859,8 +1863,7 @@ C
            PSO(ID)=PS
            XSO(ID)=X_SC
            FACO(ID)=FAC
-           CPS=DCOS(PS)
-           SPS=DSIN(PS)
+           CALL TILT_SINCOS(PS,SPS,CPS)
            ROT(1,ID)=DCOS(PS*A(85))
            ROT(2,ID)=DSIN(PS*A(85))
            ROT(3,ID)=DCOS(PS*A(86))
@@ -2095,8 +2098,7 @@ C
 c
 c   1.  TRANSFORM TO TILTED COORDINATES (i.e., SM coordinates):
 C
-        CPS=DCOS(PS)
-        SPS=DSIN(PS)
+        CALL TILT_SINCOS(PS,SPS,CPS)
 
         XT=X*CPS-Z*SPS
         ZT=Z*CPS+X*SPS
@@ -2850,8 +2852,7 @@ C----OUTPUT PARAMETERS:
 C     BX,BY,BZ - FIELD COMPONENTS IN GSM SYSTEM, IN NANOTESLA.
 C
       IMPLICIT REAL*8 (A-H,O-Z)
-      SPS=DSIN(PS)
-      CPS=DCOS(PS)
+      CALL TILT_SINCOS(PS,SPS,CPS)
       P=X**2
       U=Z**2
       V=3.D0*Z*X

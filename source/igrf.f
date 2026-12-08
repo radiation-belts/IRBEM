@@ -63,54 +63,80 @@ C		  POINTING IN THE TANGENTIAL PLANE TO THE NORTH, EAST
 C		  AND DOWNWARD.   
 C-----------------------------------------------------------------------
       IMPLICIT NONE
-      INTEGER*4         NMAX,IHMAX,LAST,I,K,IH,M,IMAX,IL
+      INTEGER*4         NMAX,IHMAX,LAST,I,N,IH,IL,M
       REAL*8            XXX,YYY,ZZZ
       REAL*8            BXXX,BYYY,BZZZ
-      REAL*8            F,RQ,X,Y,Z,S,T
-      REAL*8  		XI(3),H(144)
+      REAL*8            F,RQ,X1,Y1,Z1,X3,Y3,Z3,S,T
+      REAL*8            XI(3),H1(144),H3(144),FT(20)
       REAL*8            G(144)
-      COMMON/MODEL/	G  
+      LOGICAL           FIRST
+      COMMON/MODEL/     G
+      SAVE FT,FIRST
+      DATA FIRST /.TRUE./
 C
-C-- IS RECORDS ENTRY POINT
+C  CHANGES (GFZ, 2026), SAME TERMS AND RESULTS:
+C   - THE FACTORS 2/N ARE TAKEN FROM A TABLE (FT) INSTEAD OF DIVIDING
+C     ONCE PER DEGREE
+C   - THE TWO PASSES OF THE RECURSION (H1 FOR K=1, WHICH GIVES H(1), AND
+C     H3 FOR K=3, WHICH GIVES H(2) TO H(4)) DO NOT DEPEND ON EACH OTHER
+C     AND RUN TOGETHER, DEGREE BY DEGREE
 C
-C*****ENTRY POINT  FELDG  TO BE USED WITH GEODETIC CO-ORDINATES         
-      RQ=1.D0/(XXX*XXX+YYY*YYY+ZZZ*ZZZ) 
-      XI(1)=XXX*RQ                                                      
-      XI(2)=YYY*RQ                                                      
+      IF (FIRST) THEN
+        DO I=1,20
+          FT(I)=2.D0/(I*1.D0)
+        ENDDO
+        FIRST=.FALSE.
+      ENDIF
+      RQ=1.D0/(XXX*XXX+YYY*YYY+ZZZ*ZZZ)
+      XI(1)=XXX*RQ
+      XI(2)=YYY*RQ
       XI(3)=ZZZ*RQ
 C
-      NMAX = 10                                                      
-      IHMAX=NMAX*NMAX+1                                                 
-      LAST=IHMAX+NMAX+NMAX                                              
-      IMAX=NMAX+NMAX-1                                                  
-      DO 8 I=IHMAX,LAST                                                 
-8     H(I)=G(I)                                                         
-      DO 6 K=1,3,2                                                      
-      I=IMAX                                                            
-      IH=IHMAX                                                          
-1     IL=IH-I                                                           
-      F=2.D0/((I-K+2)*1.D0)                                                 
-      X=XI(1)*F                                                         
-      Y=XI(2)*F                                                         
-      Z=XI(3)*(F+F)                                                     
-      I=I-2                                                             
-      IF(I-1)5,4,2                                                      
-2     DO 3 M=3,I,2                                                      
-      H(IL+M+1)=G(IL+M+1)+Z*H(IH+M+1)+X*(H(IH+M+3)-H(IH+M-1))           
-     A                               -Y*(H(IH+M+2)+H(IH+M-2))           
-3     H(IL+M)=G(IL+M)+Z*H(IH+M)+X*(H(IH+M+2)-H(IH+M-2))                 
-     A                         +Y*(H(IH+M+3)+H(IH+M-1))                 
-4     H(IL+2)=G(IL+2)+Z*H(IH+2)+X*H(IH+4)-Y*(H(IH+3)+H(IH))             
-      H(IL+1)=G(IL+1)+Z*H(IH+1)+Y*H(IH+4)+X*(H(IH+3)-H(IH))             
-5     H(IL)=G(IL)+Z*H(IH)+2.*(X*H(IH+1)+Y*H(IH+2))                      
-      IH=IL                                                             
-      IF(I.GE.K)GOTO1                                                   
-6     CONTINUE                                                          
-      S=.5D0*H(1)+2.D0*(H(2)*XI(3)+H(3)*XI(1)+H(4)*XI(2))                   
-      T=(RQ+RQ)*SQRT(RQ)                                                
-      BXXX=T*(H(3)-S*XXX)                                               
-      BYYY=T*(H(4)-S*YYY)                                               
-      BZZZ=T*(H(2)-S*ZZZ)                                               
-      RETURN                                                            
+      NMAX = 10
+      IHMAX=NMAX*NMAX+1
+      LAST=IHMAX+NMAX+NMAX
+      DO 8 I=IHMAX,LAST
+        H1(I)=G(I)
+8     H3(I)=G(I)
+      IH=IHMAX
+      DO 6 I=NMAX+NMAX-1,1,-2
+        IL=IH-I
+        N=I-2
+        F=FT(I+1)
+        X1=XI(1)*F
+        Y1=XI(2)*F
+        Z1=XI(3)*(F+F)
+        IF (I.EQ.1) THEN
+          H1(IL)=G(IL)+Z1*H1(IH)+2.D0*(X1*H1(IH+1)+Y1*H1(IH+2))
+          GOTO 6
+        ENDIF
+        F=FT(I-1)
+        X3=XI(1)*F
+        Y3=XI(2)*F
+        Z3=XI(3)*(F+F)
+        DO 3 M=3,N,2
+          H1(IL+M+1)=G(IL+M+1)+Z1*H1(IH+M+1)+X1*(H1(IH+M+3)-H1(IH+M-1))
+     A                               -Y1*(H1(IH+M+2)+H1(IH+M-2))
+          H1(IL+M)=G(IL+M)+Z1*H1(IH+M)+X1*(H1(IH+M+2)-H1(IH+M-2))
+     A                         +Y1*(H1(IH+M+3)+H1(IH+M-1))
+          H3(IL+M+1)=G(IL+M+1)+Z3*H3(IH+M+1)+X3*(H3(IH+M+3)-H3(IH+M-1))
+     A                               -Y3*(H3(IH+M+2)+H3(IH+M-2))
+          H3(IL+M)=G(IL+M)+Z3*H3(IH+M)+X3*(H3(IH+M+2)-H3(IH+M-2))
+     A                         +Y3*(H3(IH+M+3)+H3(IH+M-1))
+3       CONTINUE
+        H1(IL+2)=G(IL+2)+Z1*H1(IH+2)+X1*H1(IH+4)-Y1*(H1(IH+3)+H1(IH))
+        H1(IL+1)=G(IL+1)+Z1*H1(IH+1)+Y1*H1(IH+4)+X1*(H1(IH+3)-H1(IH))
+        H1(IL)=G(IL)+Z1*H1(IH)+2.D0*(X1*H1(IH+1)+Y1*H1(IH+2))
+        H3(IL+2)=G(IL+2)+Z3*H3(IH+2)+X3*H3(IH+4)-Y3*(H3(IH+3)+H3(IH))
+        H3(IL+1)=G(IL+1)+Z3*H3(IH+1)+Y3*H3(IH+4)+X3*(H3(IH+3)-H3(IH))
+        H3(IL)=G(IL)+Z3*H3(IH)+2.D0*(X3*H3(IH+1)+Y3*H3(IH+2))
+        IH=IL
+6     CONTINUE
+      S=.5D0*H1(1)+2.D0*(H3(2)*XI(3)+H3(3)*XI(1)+H3(4)*XI(2))
+      T=(RQ+RQ)*SQRT(RQ)
+      BXXX=T*(H3(3)-S*XXX)
+      BYYY=T*(H3(4)-S*YYY)
+      BZZZ=T*(H3(2)-S*ZZZ)
+      RETURN
       END                                                               
 C
