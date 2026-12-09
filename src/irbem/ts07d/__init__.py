@@ -1,4 +1,5 @@
 # SPDX-FileCopyrightText: 2026 GFZ Helmholtz Centre for Geosciences
+# SPDX-FileContributor: Sahil Jhawar
 #
 # SPDX-License-Identifier: LGPL-3.0-only
 
@@ -9,10 +10,8 @@ The Fortran library reads them from the directory in the environment variable ``
 - ``TAIL_PAR/``: 45 files with the parameters of the tail current sheets;
 - ``Coeffs/YYYY_DDD/YYYY_DDD_HH_MM.par``: the model coefficients, one file per 5 minutes.
 
-These are the files of the original IRBEM setup script (``setup_ts07d_files.sh``), served by the
-Van Allen Probes Science Gateway; the coefficients cover 2007-01-01 to 2017-03-31. If
-``TS07_DATA_PATH`` is not set, it is set to ``~/.irbem/ts07d``. Missing days are downloaded the
-first time they are needed, in parallel; `download_ts07d` fetches a date range in advance.
+The coefficients cover 2007-01-01 to 2017-03-31. If ``TS07_DATA_PATH`` is not set, it is set to
+``~/.irbem/ts07d``. Missing days are downloaded the first time they are needed, in parallel.
 """
 
 from __future__ import annotations
@@ -32,8 +31,9 @@ import zipfile
 from datetime import date, datetime, timedelta
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated, Optional
 
+import typer
 from richpool import p_umap
 
 if TYPE_CHECKING:
@@ -42,12 +42,10 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 TS07D_DEFAULT_DIR = Path("~/.irbem/ts07d")
-"""Where the TS07D files are kept when ``TS07_DATA_PATH`` is not set (``~`` is the home directory)."""
-
 TS07D_FIRST_DAY = date(2007, 1, 1)
-"""First day with TS07D coefficients."""
 TS07D_LAST_DAY = date(2017, 3, 31)
-"""Last day with TS07D coefficients."""
+
+DEFAULT_WORKERS = min(32, max(4, (os.cpu_count() or 4) - 2))
 
 _GATEWAY = "https://rbspgway.jhuapl.edu"
 _COEFF_URL = _GATEWAY + "/models/magneticfieldmodeling/ts07d/coeffs/{year}/{year}_{doy:03d}.tgz"
@@ -197,7 +195,7 @@ def _download_day(coeff_dir: Path, day: date) -> tuple[date, bool]:
     return day, True
 
 
-def ensure_ts07d_days(days: Iterable[date], data_dir: Path | None = None, max_workers: int = 4) -> None:
+def ensure_ts07d_days(days: Iterable[date], data_dir: Path | None = None, max_workers: int = DEFAULT_WORKERS) -> None:
     """Makes sure that the TS07D files of the given days are on disk, downloading what is missing.
 
     Days outside the range of the coefficients (`TS07D_FIRST_DAY` to `TS07D_LAST_DAY`) are skipped
@@ -239,12 +237,13 @@ def ensure_ts07d_days(days: Iterable[date], data_dir: Path | None = None, max_wo
             return
 
         coeff_dir.mkdir(parents=True, exist_ok=True)
-        logger.info(f"Downloading TS07D coefficients for {len(missing)} day(s) to {coeff_dir}")
+        num_cpus = min(max_workers, len(missing))
+        logger.info(f"Downloading TS07D coefficients for {len(missing)} day(s) to {coeff_dir} with {num_cpus} workers")
         results = p_umap(
             partial(_download_day, coeff_dir),
             missing,
             kind="thread",
-            num_cpus=min(max_workers, len(missing)),
+            num_cpus=num_cpus,
             desc="TS07D coefficients",
         )
         for day, ok in results:
@@ -255,7 +254,7 @@ def ensure_ts07d_days(days: Iterable[date], data_dir: Path | None = None, max_wo
 
 
 def download_ts07d(
-    start: date | datetime, end: date | datetime, data_dir: str | Path | None = None, max_workers: int = 4
+    start: date | datetime, end: date | datetime, data_dir: str | Path | None = None, max_workers: int = DEFAULT_WORKERS
 ) -> None:
     """Downloads the TS07D files of a range of days in advance.
 
@@ -272,3 +271,37 @@ def download_ts07d(
     last = end.date() if isinstance(end, datetime) else end
     days = [first + timedelta(days=i) for i in range((last - first).days + 1)]
     ensure_ts07d_days(days, ts07d_data_dir(), max_workers=max_workers)
+
+
+app = typer.Typer(add_completion=False, help="Download the TS07D data files.")
+
+
+@app.command()
+def main(
+    start: Annotated[
+        Optional[datetime],
+        typer.Argument(formats=["%Y-%m-%d"], help="First day. Default: first day with data."),
+    ] = None,
+    end: Annotated[
+        Optional[datetime],
+        typer.Argument(formats=["%Y-%m-%d"], help="Last day (included). Default: last day with data."),
+    ] = None,
+    data_dir: Annotated[
+        Optional[Path],
+        typer.Option(help="Where to put the files. Default: $TS07_DATA_PATH, or ~/.irbem/ts07d."),
+    ] = None,
+    workers: Annotated[
+        int, typer.Option(min=1, help="Number of parallel downloads. Default: CPU count minus 2, between 4 and 32.")
+    ] = DEFAULT_WORKERS,
+) -> None:
+    """Downloads TS07D data files, all of them (2007-01-01 to 2017-03-31) unless START and END are given.
+
+    Files that are already on disk are skipped. Run as ``python -m irbem.ts07d`` or ``irbem-ts07d``.
+    """
+    first = start.date() if start else TS07D_FIRST_DAY
+    last = end.date() if end else TS07D_LAST_DAY
+    if last < first:
+        msg = f"END ({last}) is before START ({first})."
+        raise typer.BadParameter(msg)
+    download_ts07d(first, last, data_dir=data_dir, max_workers=workers)
+    typer.echo(f"TS07D data is in {ts07d_data_dir()}")

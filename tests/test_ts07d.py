@@ -8,6 +8,8 @@ import io
 import logging
 import os
 import re
+import subprocess
+import sys
 import tarfile
 import threading
 import zipfile
@@ -17,6 +19,7 @@ from typing import Self
 
 import numpy as np
 import pytest
+from typer.testing import CliRunner, Result
 
 import irbem
 from irbem import ts07d
@@ -224,3 +227,67 @@ def test_not_found_is_not_retried(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(ts07d.urllib.error.HTTPError):
         ts07d._fetch("https://example.invalid/x.tgz")  # noqa: SLF001
     assert len(calls) == 1
+
+
+def _run_cli(*args: str) -> Result:
+    return CliRunner().invoke(ts07d.app, list(args))
+
+
+def test_cli_downloads_everything_by_default(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Without START and END the whole data set is requested."""
+    calls: list[tuple] = []
+    monkeypatch.setattr(ts07d, "download_ts07d", lambda *a, **k: calls.append((a, k)))
+    result = _run_cli("--data-dir", str(tmp_path), "--workers", "3")
+    assert result.exit_code == 0, result.output
+    assert calls == [((ts07d.TS07D_FIRST_DAY, ts07d.TS07D_LAST_DAY), {"data_dir": tmp_path, "max_workers": 3})]
+
+
+def test_cli_default_workers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The worker count defaults to DEFAULT_WORKERS."""
+    calls: list[tuple] = []
+    monkeypatch.setattr(ts07d, "download_ts07d", lambda *a, **k: calls.append((a, k)))
+    assert _run_cli().exit_code == 0
+    assert calls[0][1]["max_workers"] == ts07d.DEFAULT_WORKERS
+    assert 4 <= ts07d.DEFAULT_WORKERS <= 32
+
+
+def test_cli_start_and_end(monkeypatch: pytest.MonkeyPatch) -> None:
+    """START alone runs until the last day with data; START and END select a range."""
+    calls: list[tuple] = []
+    monkeypatch.setattr(ts07d, "download_ts07d", lambda *a, **_k: calls.append(a))
+    assert _run_cli("2015-03-01").exit_code == 0
+    assert _run_cli("2015-03-01", "2015-03-31").exit_code == 0
+    assert calls == [
+        (date(2015, 3, 1), ts07d.TS07D_LAST_DAY),
+        (date(2015, 3, 1), date(2015, 3, 31)),
+    ]
+
+
+def test_cli_rejects_bad_input(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An end before the start and an unparsable date are errors, and nothing is downloaded."""
+    calls: list[tuple] = []
+    monkeypatch.setattr(ts07d, "download_ts07d", lambda *a, **_k: calls.append(a))
+    assert _run_cli("2015-03-31", "2015-03-01").exit_code != 0
+    assert _run_cli("not-a-date").exit_code != 0
+    assert _run_cli("--workers", "0").exit_code != 0
+    assert calls == []
+
+
+def test_cli_downloads_into_the_data_dir(server: FakeServer, tmp_path: Path) -> None:
+    """End to end with the fake server: the files of the requested days land in --data-dir."""
+    target = tmp_path / "out"
+    result = _run_cli("2015-03-17", "2015-03-18", "--data-dir", str(target))
+    assert result.exit_code == 0, result.output
+    assert server.days() == ["2015_076.tgz", "2015_077.tgz"]
+    assert (target / "Coeffs" / "2015_077" / "2015_077_00_00.par").is_file()
+    assert (target / "TAIL_PAR").is_dir()
+
+
+def test_python_dash_m_runs_without_warning() -> None:
+    """``python -m irbem.ts07d`` works and does not trigger the runpy double import warning."""
+    result = subprocess.run(
+        [sys.executable, "-W", "error", "-m", "irbem.ts07d", "--help"], capture_output=True, text=True, check=False
+    )
+    assert result.returncode == 0, result.stderr
+    assert "START" in result.stdout
+    assert "RuntimeWarning" not in result.stderr

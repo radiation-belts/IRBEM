@@ -147,6 +147,21 @@ import irbem
 irbem.download_ts07d(date(2015, 3, 1), date(2015, 3, 31))
 ```
 
+To download the data prior to main execution (e.g in HPC environments), use the command line.
+It downloads the complete data set (2007-01-01 to 2017-03-31, about 3800 days, roughly
+750 MB to download and 9 GB on disk) and skips the files that are already there:
+
+```bash
+irbem-ts07d                       # or: python -m irbem.ts07d
+irbem-ts07d --data-dir /data/ts07d
+irbem-ts07d 2015-03-01 2015-03-31 # only a period (END defaults to 2017-03-31)
+```
+
+`--data-dir` defaults to `TS07_DATA_PATH`, or `~/.irbem/ts07d` if that is not
+set. `--workers` sets the number of parallel downloads (default: the number of
+CPUs minus 2, between 4 and 32). Afterwards, set `TS07_DATA_PATH` to the
+directory if it is not the default one.
+
 #### L\* calculation
 
 `make_lstar`, `make_lstar_shell_splitting` and `drift_loss_cone` find drift shells on
