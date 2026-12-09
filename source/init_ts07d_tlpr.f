@@ -1,7 +1,6 @@
 c     Adapted for IRBEM by A. C. Kellerman, loads tail par files
-c     these only need to be loaded once
-c     TODO: introduce a parameter when this is loaded, so we don't
-c     call it in the GET_FIELD1 and GET_MULTI1 scripts for each call
+c     these only need to be loaded once: they are read again only when
+c     TS07_DATA_PATH has changed since the last call
 
 c     revised Nov 8 2017 in preparation for 2017 TS07d model inclusion - A.C.K
       
@@ -15,7 +14,9 @@ c     revised Nov 8 2017 in preparation for 2017 TS07d model inclusion - A.C.K
 
       CHARACTER*200 filename,FFMT
       CHARACTER*255 TS7DIR
-      CHARACTER*255 ts07d_env
+      CHARACTER*255 ts07d_env,TS7OLD
+      SAVE TS7OLD
+      DATA TS7OLD /' '/
 
       COMMON /TSS/ TSS(80,5) ! tail pars
       COMMON /TSO/ TSO(80,5,4)
@@ -28,6 +29,8 @@ c     revised Nov 8 2017 in preparation for 2017 TS07d model inclusion - A.C.K
         write(*,*) "error, TS07_DATA_PATH global variable not set"
         stop
       endif
+
+      IF (TS7DIR.EQ.TS7OLD) RETURN
 
       i=len(TS7DIR)
       do while (TS7DIR(i:i) == ' ')
@@ -63,5 +66,7 @@ c     revised Nov 8 2017 in preparation for 2017 TS07d model inclusion - A.C.K
       READ (1,200) (TSE(KK,IREAD,KREAD),KK=1,80)
  1005   CONTINUE
  1004 CLOSE(1)
+
+      TS7OLD=TS7DIR
 
       end

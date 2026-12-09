@@ -1,7 +1,6 @@
       ! Adapted for IRBEM by A. C. Kellerman, needs to be called on date
-      ! update. TODO: check if we already loaded the current files and
-      ! skip the load if so, as they currently have a cadence of 5
-      ! minutes
+      ! update. The file of the last call is kept: it is read again only
+      ! when the 5 minute interval (or TS07_DATA_PATH) changes.
       ! ifail returns as -1 if the files are not found, resulting in 
       ! bad data returned by each subroutine
       
@@ -19,7 +18,9 @@
       LOGICAL OK ! I/O
 
       CHARACTER*18 PAR_FNAME
-      CHARACTER*200 filename,FMT
+      CHARACTER*200 filename,FMT,OLDNAME
+      SAVE OLDNAME
+      DATA OLDNAME /' '/
       CHARACTER*255 TS7DIR
       CHARACTER*255 ts07d_env
       CHARACTER TRIM
@@ -60,8 +61,12 @@ c      write(filename,FMT), TS7DIR(1:TS7LEN),'/Coeffs/',PAR_FNAME
      * idoy,'/',PAR_FNAME
 
 c check that filename exists:
-      INQUIRE( FILE=filename, EXIST=OK ) 
-      if (OK) then
+      IF (filename.EQ.OLDNAME) THEN
+        OK=.TRUE.
+      ELSE
+        INQUIRE( FILE=filename, EXIST=OK )
+      ENDIF
+      if (OK .AND. filename.NE.OLDNAME) then
       OPEN (UNIT=1,FILE=filename,action='read') !  MODEL PARAMETER FILE FOR
         ierr=stat(filename,statb)
       if (ierr.ne.0) then
@@ -77,6 +82,9 @@ c check that filename exists:
       READ (1,101) PDYN
       READ (1,101) TILT
       CLOSE(1)                                        
+      OLDNAME=filename
+      endif
+      if (OK) then
 
 c      print *, filename
 c      do i=1,NTOT

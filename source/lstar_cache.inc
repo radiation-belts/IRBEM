@@ -40,17 +40,21 @@
       INTEGER*4 lc_idx(LC_MAXTH,LC_MAXPHI)
       INTEGER*4 lc_li(LC_MAXLIN),lc_lj(LC_MAXLIN)
       INTEGER*4 lc_off(LC_MAXLIN),lc_n(LC_MAXLIN),lc_kmin(LC_MAXLIN)
+! B is nonincreasing on samples 0..lc_ka and nondecreasing on lc_kb..lc_n
+      INTEGER*4 lc_ka(LC_MAXLIN),lc_kb(LC_MAXLIN)
       INTEGER*4 lc_nflx(LC_MAXPHI)
       REAL*8 lc_dth,lc_dsfac,lc_gfac,lc_tol
       REAL*8 lc_key(LC_NKEY)
       REAL*8 lc_h(LC_MAXLIN),lc_bmin(LC_MAXLIN),lc_bfoot(LC_MAXLIN)
+! K and dK/dBm at Bm=lc_bfoot, once computed (lc_kfoot<0: not yet)
+      REAL*8 lc_kfoot(LC_MAXLIN),lc_dkfoot(LC_MAXLIN)
       REAL*8 lc_flx(0:LC_MAXFLX,LC_MAXPHI)
       REAL*8 lc_pool(LC_MAXPOOL)
       COMMON /lstar_cache/ lc_key,lc_dth,lc_dsfac,lc_gfac,lc_tol,lc_h,
-     & lc_bmin,
+     & lc_bmin,lc_kfoot,lc_dkfoot,
      & lc_bfoot,lc_flx,lc_pool,
      & lc_nphi,lc_jmax,lc_nline,lc_npool,lc_valid,lc_idx,
-     & lc_li,lc_lj,lc_off,lc_n,lc_kmin,lc_nflx
+     & lc_li,lc_lj,lc_off,lc_n,lc_kmin,lc_ka,lc_kb,lc_nflx
 !
 ! The line through the current position, see lc_own
       INTEGER*4 own_nf,own_ks,own_ok,own_ok1,own_ok2,own_j1,own_j2
