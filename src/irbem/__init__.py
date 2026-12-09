@@ -39,6 +39,7 @@ from irbem.irbem import (
     MakeLstarShellSplittingOutput,
     TraceFieldLineOutput,
 )
+from irbem.ts07d import TS07D_DEFAULT_DIR, TS07D_FIRST_DAY, TS07D_LAST_DAY, download_ts07d
 
 __all__ = [
     "DEFAULT_LIBIRBEM_PATH",
@@ -52,6 +53,9 @@ __all__ = [
     "IRBEM_SYSAXIS_MAG",
     "IRBEM_SYSAXIS_SM",
     "IRBEM_SYSAXIS_SPH",
+    "TS07D_DEFAULT_DIR",
+    "TS07D_FIRST_DAY",
+    "TS07D_LAST_DAY",
     "Coords",
     "DriftLossConeOutput",
     "DriftLossConeStatus",
@@ -70,6 +74,7 @@ __all__ = [
     "MakeLstarOutput",
     "MakeLstarShellSplittingOutput",
     "TraceFieldLineOutput",
+    "download_ts07d",
 ]
 
 __version__ = "1.0.0"
