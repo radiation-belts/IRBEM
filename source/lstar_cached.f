@@ -12,27 +12,28 @@
 ! configuration share them.
 !
 ! K = integral of sqrt(Bm-B) ds. Where B exceeds Bm between two minima,
-! only the real part counts; such shells are bifurcated and get no L*.
+! only the real part counts: K is the sum over the wells. Such shells
+! are bifurcated and get no L*, unless kbif=1 keeps them (lc_position).
 !
 C-----------------------------------------------------------------------
 C Arguments as make_lstar_shell_splitting1, but the outputs are
 C dimensioned (ntime,Nipa) instead of (ntime_max,25) and Nipa is not
-C limited, and tol is the relative accuracy of L*. Used by the Python
-C wrapper.
+C limited, tol is the relative accuracy of L* and kbif=1 keeps
+C bifurcated shells (see lc_position). Used by the Python wrapper.
 C-----------------------------------------------------------------------
       SUBROUTINE make_lstar_shell_splitting_compact1(ntime,Nipa,kext,
      & options,sysaxes,iyearsat,idoy,UT,xIN1,xIN2,xIN3,
-     & alpha,maginput,tol,Lm,Lstar,BLOCAL,BMIN,XJ,MLT)
+     & alpha,maginput,tol,kbif,Lm,Lstar,BLOCAL,BMIN,XJ,MLT)
 C
       IMPLICIT NONE
-      INTEGER*4 ntime,Nipa,kext,options(5),sysaxes
+      INTEGER*4 ntime,Nipa,kext,options(5),sysaxes,kbif
       INTEGER*4 iyearsat(ntime),idoy(ntime)
       REAL*8 UT(ntime),xIN1(ntime),xIN2(ntime),xIN3(ntime)
       REAL*8 alpha(Nipa),maginput(25,ntime)
       REAL*8 Lm(ntime,Nipa),Lstar(ntime,Nipa),BLOCAL(ntime,Nipa)
       REAL*8 BMIN(ntime),XJ(ntime,Nipa),MLT(ntime),tol
       CALL lc_make_lstar(ntime,ntime,Nipa,kext,options,sysaxes,
-     & iyearsat,idoy,UT,xIN1,xIN2,xIN3,alpha,maginput,tol,
+     & iyearsat,idoy,UT,xIN1,xIN2,xIN3,alpha,maginput,tol,kbif,
      & Lm,Lstar,BLOCAL,BMIN,XJ,MLT)
       END
 C
@@ -43,16 +44,17 @@ C tol is the relative accuracy of L*: the drift shell is refined until
 C the estimated error is below it (see lc_shell). options(3) and
 C options(4) are not used.
 C alpha=90 gives the particle mirroring at the position (make_lstar).
+C kbif: see lc_position
 C-----------------------------------------------------------------------
       SUBROUTINE lc_make_lstar(ntime,ndim,Nipa,kext,options,sysaxes,
-     & iyearsat,idoy,UT,xIN1,xIN2,xIN3,alpha,maginput,tol,
+     & iyearsat,idoy,UT,xIN1,xIN2,xIN3,alpha,maginput,tol,kbif,
      & Lm,Lstar,BLOCAL,BMIN,XJ,MLT)
 C
       IMPLICIT NONE
       INCLUDE 'variables.inc'
       INCLUDE 'lstar_cache.inc'
 C
-      INTEGER*4 ntime,ndim,Nipa,kext,options(5),sysaxes
+      INTEGER*4 ntime,ndim,Nipa,kext,options(5),sysaxes,kbif
       INTEGER*4 iyearsat(ntime),idoy(ntime)
       REAL*8 UT(ntime),xIN1(ntime),xIN2(ntime),xIN3(ntime)
       REAL*8 alpha(Nipa),maginput(25,ntime)
@@ -112,8 +114,8 @@ C
 C
         CALL lc_select(iyearsat(isat),idoy(isat),UT(isat),options,
      &       maginput(1,isat),tol,0)
-        CALL lc_position(xGEO,ndim,isat,Nipa,alpha,Lm,Lstar,BLOCAL,
-     &       BMIN(isat),XJ)
+        CALL lc_position(xGEO,ndim,isat,Nipa,alpha,kbif,Lm,Lstar,
+     &       BLOCAL,BMIN(isat),XJ)
 99      CONTINUE
       ENDDO
       END
@@ -1128,15 +1130,15 @@ C-----------------------------------------------------------------------
 C The shell (Bm0,K0) at longitude i.
 C th: MAG colatitude of the foot point; first guess on input
 C F: flux, see lc_flux. h(2), px(3,2): height (lc_height) and position
-C of the mirror points. mode, ist: see lc_shell
+C of the mirror points. mode, kbif, ist: see lc_shell
 C The bracketing lines start LC_NSUB nodes apart. The line half way gives
 C a quadratic interpolation and, compared with the linear one in the
 C remaining half, its error; the bracket is halved until that is small.
 C-----------------------------------------------------------------------
-      SUBROUTINE lc_longitude(i,Bm0,K0,mode,th,F,h,px,ist)
+      SUBROUTINE lc_longitude(i,Bm0,K0,mode,kbif,th,F,h,px,ist)
       IMPLICIT NONE
       INCLUDE 'lstar_cache.inc'
-      INTEGER*4 i,mode,ist
+      INTEGER*4 i,mode,kbif,ist
       INTEGER*4 j,ji,jo,jm,is,oki,oko,okm,ibi,ibo,ibm,li,lo,ie,q
       REAL*8 Bm0,K0,th,F,h(2),px(3,2)
       REAL*8 bi,bo,bm,gi,go,gm,gt,ui,uo,um,ul,uq,w,err
@@ -1239,7 +1241,7 @@ C not between the two lines: the field is not smooth on this scale
       ENDIF
 C
       IF (w.LT.0.5D0) ibo = ibi
-      IF (mode.EQ.0 .AND. ibo.EQ.1) THEN
+      IF (mode.EQ.0 .AND. kbif.EQ.0 .AND. ibo.EQ.1) THEN
         ist = 3
         RETURN
       ENDIF
@@ -1330,8 +1332,11 @@ C-----------------------------------------------------------------------
 C Drift shell with mirror field Bm0 and invariant K0 of the particle on
 C the line set by lc_own. Phi: magnetic flux inside.
 C mode 0 (L*): a mirror point below r=1 is lost, bifurcated shells fail
+C   unless kbif=1
 C mode 1 (drift loss cone): neither is tested; hmin, hlon are the lowest
 C   geodetic altitude (km) of the mirror points and its longitude (deg)
+C K0 is matched against K summed over all wells of each line, and the
+C mirror points are the outermost ones.
 C hlim: limit hmin is to be compared with, in the unit of hmin
 C ist = 0 ok, 1 no closed shell, 2 lost to the atmosphere, 3 bifurcated
 C
@@ -1343,10 +1348,10 @@ C from its neighbour: coarse steps may end on another branch where
 C several field lines match, and the flux alone does not show that.
 C All decisions depend on the particle only, not on what is cached.
 C-----------------------------------------------------------------------
-      SUBROUTINE lc_shell(Bm0,K0,mode,hlim,Phi,hmin,hlon,ist)
+      SUBROUTINE lc_shell(Bm0,K0,mode,kbif,hlim,Phi,hmin,hlon,ist)
       IMPLICIT NONE
       INCLUDE 'lstar_cache.inc'
-      INTEGER*4 mode,ist,i,ii,i0,m,n,ip,ic
+      INTEGER*4 mode,kbif,ist,i,ii,i0,m,n,ip,ic
       REAL*8 Bm0,K0,hlim,Phi,hmin,hlon
       REAL*8 th(LC_MAXPHI),F(LC_MAXPHI),h(2,LC_MAXPHI)
       REAL*8 px(3,2,LC_MAXPHI),Pold,hold,dh,htol
@@ -1374,7 +1379,8 @@ C start next to the particle
         i = 1+MOD(i0+ii,n)*m
         th(i) = own_th
         IF (ip.GT.0) th(i) = th(ip)
-        CALL lc_longitude(i,Bm0,K0,mode,th(i),F(i),h(1,i),px(1,1,i),ist)
+        CALL lc_longitude(i,Bm0,K0,mode,kbif,th(i),F(i),h(1,i),
+     &       px(1,1,i),ist)
         IF (ist.NE.0) RETURN
         IF (mode.EQ.0 .AND. MIN(h(1,i),h(2,i)).LT.hlim) THEN
           ist = 2
@@ -1547,7 +1553,7 @@ C mirrors below the traced part, hundreds of km under the surface
       CALL lc_kint(own_f,own_j1,own_j2,own_h,Bm,K0,dK)
       xL = lc_mcilwain(K0/SQRT(Bm),Bm)
       IF (xL.GT.10.D0) RETURN
-      CALL lc_shell(Bm,K0,1,stop_alt,Phi,h,hl,ist)
+      CALL lc_shell(Bm,K0,1,1,stop_alt,Phi,h,hl,ist)
       IF (ist.EQ.1) RETURN
       ilost = 1
       IF (ist.EQ.2) RETURN
@@ -1561,13 +1567,18 @@ C mirrors below the traced part, hundreds of km under the surface
 C
 C-----------------------------------------------------------------------
 C All pitch angles at one position. Outputs are preset to baddata.
+C kbif=0: bifurcated shells, with a second well below Bm on the own line
+C or on the drift shell, get no L*. kbif=1 keeps them: K0 is then summed
+C over all wells of the own line, as on the drift shell lines
+C (lc_solve), so the shell is the one of a particle that samples every
+C branch. XJ and Lm stay those of the particle's own well.
 C-----------------------------------------------------------------------
-      SUBROUTINE lc_position(xGEO,nt,it,Nipa,alpha,Lm,Lstar,BLOCAL,
+      SUBROUTINE lc_position(xGEO,nt,it,Nipa,alpha,kbif,Lm,Lstar,BLOCAL,
      & BMIN,XJ)
       IMPLICIT NONE
       INCLUDE 'variables.inc'
       INCLUDE 'lstar_cache.inc'
-      INTEGER*4 nt,it,Nipa
+      INTEGER*4 nt,it,Nipa,kbif
       REAL*8 xGEO(3),alpha(Nipa),Lm(nt,Nipa),Lstar(nt,Nipa)
       REAL*8 BLOCAL(nt,Nipa),BMIN,XJ(nt,Nipa)
 C
@@ -1641,11 +1652,17 @@ C
         IF (own_ok1.EQ.0 .OR. own_ok2.EQ.0) GOTO 90
 C the far mirror point is below r=1: lost (Lm is negative)
         IF (Bm.GT.bfar) GOTO 90
+C every well counts, as on the drift shell lines (lc_solve); the same
+C as the own well if there is only one
+        IF (kbif.EQ.1) THEN
+          CALL lc_kint(own_f,own_j1,own_j2,own_h,Bm,K0,dK)
 C a second well below Bm on the own line: bifurcated
-        IF (lc_wells(own_f(own_j1),own_j2-own_j1,
+        ELSE IF (lc_wells(own_f(own_j1),own_j2-own_j1,
      &      MAX(MIN(ka,kb)-own_j1,0),
-     &      MIN(MAX(ka,kb),own_j2)-own_j1,Bm).EQ.1) GOTO 90
-        CALL lc_shell(Bm,K0,0,0.D0,Phi,hm,hl,ist)
+     &      MIN(MAX(ka,kb),own_j2)-own_j1,Bm).EQ.1) THEN
+          GOTO 90
+        ENDIF
+        CALL lc_shell(Bm,K0,0,kbif,0.D0,Phi,hm,hl,ist)
         IF (ist.NE.0) GOTO 90
         Lstar(it,ipa) = Phi
         IF (k_l.EQ.1) Lstar(it,ipa) = 2.D0*pi*Bo/Phi

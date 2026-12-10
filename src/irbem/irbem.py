@@ -414,6 +414,12 @@ class IrbemOptions(NamedTuple):
             `make_lstar_shell_splitting`, `drift_loss_cone` and `get_lcds`. Field lines are
             added to a drift shell until the estimated error is below it. Shells that do not
             converge return the best value. Limited to the range 1e-6 to 0.1.
+        keep_bifurcated (bool): Whether `make_lstar` and `make_lstar_shell_splitting` return L*
+            for shells with a drift orbit bifurcation (a second field minimum below the mirror
+            field, on the particle's field line or elsewhere on the drift shell). If False, their
+            L* is NaN. If True, the second invariant is summed over all wells of each field
+            line, so L* is that of a particle sampling every branch; Lm and XJ stay those of the
+            particle's own well. These L* values cannot be told apart from the others.
     """
 
     lstar_quantity: LstarQuantity = LstarQuantity.LSTAR
@@ -422,6 +428,7 @@ class IrbemOptions(NamedTuple):
     drift_shell_resolution: int = 4
     internal_field_model: InternalFieldModel = InternalFieldModel.IGRF
     lstar_tolerance: float = 1e-3
+    keep_bifurcated: bool = False
 
 
 @dataclass
@@ -466,6 +473,7 @@ class MagFields:
         sysaxes (ctypes.c_int): The coordinate system code (e.g., GEO, GSE, GSM).
         options (ctypes.Array[ctypes.c_int]): An array of five integers to set calculation options.
         lstar_tolerance (ctypes.c_double): Relative accuracy of L*, see `IrbemOptions`.
+        keep_bifurcated (ctypes.c_int): 1 to compute L* for bifurcated shells, see `IrbemOptions`.
         ntime_max (ctypes.c_int): The maximum number of time steps the IRBEM library can process in a single call.
     """
 
@@ -531,6 +539,7 @@ class MagFields:
             msg = f"lstar_tolerance must be positive, got {lstar_tolerance}."
             raise ValueError(msg)
         self.lstar_tolerance = ctypes.c_double(lstar_tolerance)
+        self.keep_bifurcated = ctypes.c_int(int(options is not None and options.keep_bifurcated))
 
         # Get the NTIME_MAX value
         self.ntime_max = ctypes.c_int(-1)
@@ -585,7 +594,7 @@ class MagFields:
         All pitch angles, and all positions with identical time and model inputs, share the traced
         field lines, also across consecutive calls. For time series, pass all pitch angles in one
         call. L* is NaN for shells with a drift orbit bifurcation, where the second invariant is
-        not conserved.
+        not conserved, unless `IrbemOptions.keep_bifurcated` is set.
 
         Returns:
             MakeLstarShellSplittingOutput: An object containing 2D NumPy arrays
@@ -615,6 +624,7 @@ class MagFields:
             ctypes.byref(c_alpha),
             ctypes.byref(c_maginput),
             ctypes.byref(self.lstar_tolerance),
+            ctypes.byref(self.keep_bifurcated),
             ctypes.byref(lm),
             ctypes.byref(lstar),
             ctypes.byref(blocal),

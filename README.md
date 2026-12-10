@@ -173,6 +173,8 @@ Consequences:
   time, model inputs and options stay the same, also across calls.
 - Shells with a drift orbit bifurcation (two field minima on the dayside, both
   accessible to the particle) have no L\* and return NaN (`baddata` in Fortran).
+  With `IrbemOptions(keep_bifurcated=True)` they get the L\* of a particle that samples
+  every branch: the second invariant is summed over all wells of each field line.
 - L\* is also NaN if the particle mirrors below 1 RE anywhere on its drift orbit
   (upstream IRBEM: 1.03 RE). `drift_loss_cone` uses the geodetic altitude `stop_alt` instead.
 - Lines are added until L\* has converged to `IrbemOptions.lstar_tolerance` (relative,

@@ -67,7 +67,7 @@ C
       alpha(1) = 90.D0
       CALL lc_make_lstar(ntime,ntime_max,1,kext,options,sysaxes,
      & iyearsat,idoy,UT,xIN1,xIN2,xIN3,alpha,maginput,
-     & lc_opttol(options),Lm,Lstar,BLOCAL,BMIN,XJ,MLT)
+     & lc_opttol(options),0,Lm,Lstar,BLOCAL,BMIN,XJ,MLT)
       END
 c
 c --------------------------------------------------------------------
@@ -94,7 +94,7 @@ C
 C
       CALL lc_make_lstar(ntime,ntime_max,Nipa,kext,options,sysaxes,
      & iyearsat,idoy,UT,xIN1,xIN2,xIN3,alpha,maginput,
-     & lc_opttol(options),Lm,Lstar,BLOCAL,BMIN,XJ,MLT)
+     & lc_opttol(options),0,Lm,Lstar,BLOCAL,BMIN,XJ,MLT)
       END
 c
 C-----------------------------------------------------------------------------
@@ -1621,7 +1621,8 @@ c all pitch angles share the cached field lines, see lstar_cached.f
          Bmirror(IPA)=baddata
       ENDDO
       Blocal=maginput(16)
-      CALL lc_position(xGEO,1,1,Nipa,alpha,Lm,Lstar,Bmirror,BMIN,XJ)
+      CALL lc_position(xGEO,1,1,Nipa,alpha,0,Lm,Lstar,Bmirror,BMIN,
+     &     XJ)
 99         continue
            CALL geo_mag(xGEO,xMAG)
            CALL car_sph(xMAG,rM,MLAT,Mlon1)
