@@ -190,3 +190,45 @@ def test_find_mirror_point(alpha: float) -> None:
     }
     field = mag.get_field_multi(TIME, mirror, MAGINPUT)
     np.testing.assert_allclose(np.linalg.norm(field.bgeo[0]), out.bmirr, rtol=1e-8)
+
+
+BIFURCATION_TIME = datetime(2015, 3, 17, 12)  # noqa: DTZ001 IRBEM takes naive UT times
+QUIET_T04: dict[irbem.MagInputKeys, np.number] = {
+    "Dst": np.float64(-5.0),
+    "Pdyn": np.float64(2.0),
+    "ByIMF": np.float64(0.0),
+    "BzIMF": np.float64(1.0),
+    **{key: np.float64(0.1) for key in ("W1", "W2", "W3", "W4", "W5", "W6")},
+}
+
+
+def test_keep_bifurcated_lstar() -> None:
+    """Bifurcated shells have no L* by default; keep_bifurcated gives them one and changes nothing else."""
+    position: dict[Literal["x1", "x2", "x3"], np.floating] = {
+        "x1": np.float64(-7.0),
+        "x2": np.float64(0.0),
+        "x3": np.float64(0.0),
+    }
+    alpha = np.array([50.0, 70.0])  # 70 deg drifts through the dayside bifurcation, 50 deg does not
+    lstar = {}
+    for keep in (False, True):
+        options = irbem.IrbemOptions(keep_bifurcated=keep)
+        mag = irbem.MagFields(kext="T04", sysaxes=irbem.IRBEM_SYSAXIS_SM, options=options)
+        lstar[keep] = mag.make_lstar_shell_splitting(BIFURCATION_TIME, position, QUIET_T04, alpha).lstar[:, 0]
+    assert np.isnan(lstar[False][1])
+    assert lstar[True][1] > lstar[True][0]
+    assert lstar[True][0] == lstar[False][0]
+
+
+def test_lcds_keep_bifurcated_moves_outward() -> None:
+    """With keep_bifurcated, field lines with two |B| minima no longer end the LCDS search."""
+    alpha = np.array([30.0, 90.0])
+    results = {}
+    for keep in (False, True):
+        options = irbem.IrbemOptions(lstar_tolerance=1e-2, keep_bifurcated=keep)
+        mag = irbem.MagFields(kext="T04", sysaxes=irbem.IRBEM_SYSAXIS_SM, options=options)
+        results[keep] = mag.get_lcds(BIFURCATION_TIME, alpha, QUIET_T04)
+    assert results[False].found.all()
+    assert results[True].found.all()
+    assert results[True].x_sm > results[False].x_sm
+    assert np.all(results[True].lcds > results[False].lcds)

@@ -104,6 +104,8 @@ FORTRAN_BAD_VALUE = np.float64(-1.0e31)
 logger = logging.getLogger(__name__)
 
 BADDATA = -1e31
+_TRACE_MAX_POINTS = 3000
+"""Size of IRBEM's field line buffer in trace_field_line2_1."""
 
 
 def _baddata_to_nan(x: object) -> NDArray[np.float64]:
@@ -349,7 +351,7 @@ class LCDSResult(NamedTuple):
         lcds: (n_pa,) L* of the last closed drift shell per pitch angle; NaN if not found.
         found: (n_pa,) whether a closed shell was located for that pitch angle.
         at_ceiling: (n_pa,) True where the shell was still closed at max_r (lower bound).
-        x_sm: shared single-min boundary radius (RE), for warm-starting the next step.
+        x_sm: shared boundary radius (RE), for warm-starting the next step.
     """
 
     lcds: NDArray[np.float64]
@@ -935,11 +937,11 @@ class MagFields:
 
         logger.debug("Running IRBEM-LIB trace_field_line for multiple time steps")
 
-        c_posit = ((ctypes.c_double * 3) * 3000)()
+        c_posit = ((ctypes.c_double * 3) * _TRACE_MAX_POINTS)()
         # IRBEM leaves Nposit unset when the trace fails, so start from no points at all
         c_n_posit = ctypes.c_int(0)
         c_lm, c_bmin, c_xj = [ctypes.c_double(BADDATA) for _ in range(3)]
-        c_blocal = (ctypes.c_double * 3000)()
+        c_blocal = (ctypes.c_double * _TRACE_MAX_POINTS)()
 
         self._irbem_obj.trace_field_line2_1_(
             ctypes.byref(self.kext),
@@ -1113,6 +1115,10 @@ class MagFields:
 
         Whether a shell counts as closed depends on `IrbemOptions.lstar_tolerance`, in particular during
         storms. Use 1e-4 for this routine; the default of 1e-3 can place the LCDS too far out.
+
+        By default, a search position whose field line has more than one |B| minimum counts as open,
+        and so does a drift shell with a drift orbit bifurcation. With `IrbemOptions.keep_bifurcated`,
+        any closed field line is tested, and bifurcated shells count as closed if their L* exists.
 
         Returns:
             LCDSResult with the L* of the last closed drift shell (check ``at_ceiling``).
@@ -1438,6 +1444,20 @@ def _load_shared_object(path: Path | None = None) -> tuple[Path, ctypes.CDLL]:
     return path, irbem_obj
 
 
+def _is_closed_line(trace: TraceFieldLineOutput, r0: float) -> bool:
+    """Whether a traced field line is closed: both ends came down to the stop radius r0.
+
+    Open lines come back without points, or fill the whole trace buffer without reaching r0.
+    """
+    if trace.n_posit < 3 or trace.n_posit >= _TRACE_MAX_POINTS:
+        return False
+    ends = trace.posit[[0, -1]]
+    if not np.all(np.isfinite(ends)):
+        return False
+    # the tracing stops on the first step below r0; 1% covers rounding at the start point
+    return bool(np.all(np.linalg.norm(ends, axis=1) <= 1.01 * r0))
+
+
 def _count_field_minima(blocal: NDArray[np.floating]) -> int:
     """Count strict local minima of |B| sampled along a traced field line.
 
@@ -1461,9 +1481,11 @@ def _lcds_search(
 ) -> LCDSResult:
     """Run the LCDS search for a whole vector of equatorial pitch angles at once.
 
-    The cheap single-|B|-minimum passes (1-2.5) are pitch-angle independent, so they run
+    The cheap single-|B|-minimum passes (1-2.5, see line_ok) are pitch-angle independent, so they run
     ONCE and locate a shared boundary. The expensive drift-shell L* test (pass 3) is then
     evaluated for all pitch angles together via a single array call per probed radius.
+    With `keep_bifurcated` set on `mag`, the cheap passes and the L* test only require the
+    field line to be closed, not to have a single |B| minimum.
 
     Args:
         mag: Pre-built IRBEM handle (SM sysaxes).
@@ -1479,13 +1501,19 @@ def _lcds_search(
     n_pa = alpha.size
 
     coords = Coords(lib_path=mag.irbem_obj_path)  # build once; reused by the L* test
+    keep_bifurcated = bool(mag.keep_bifurcated.value)
 
     def _sm_pos(x_sm: float) -> dict[Literal["x1", "x2", "x3"], np.float64]:
         return {"x1": np.float64(x_sm), "x2": np.float64(0.0), "x3": np.float64(0.0)}
 
-    def single_min(x_sm: float) -> bool:
-        """Cheap, pitch-angle-independent closure proxy: one |B| minimum (one trace)."""
+    def line_ok(x_sm: float) -> bool:
+        """Cheap, pitch-angle-independent closure proxy (one trace).
+
+        One |B| minimum, or with keep_bifurcated just a closed line.
+        """
         trace = mag.trace_field_line(time, _sm_pos(x_sm), maginput, r0=search.trace_r0)
+        if keep_bifurcated:
+            return _is_closed_line(trace, search.trace_r0)
         return _count_field_minima(trace.blocal) == 1
 
     def calc_lstar_and_inv_k(
@@ -1496,8 +1524,7 @@ def _lcds_search(
         Returns two (len(alphas),) arrays; L* <= 0 or NaN means open/invalid for that pitch angle.
         """
         open_shell = np.full(alphas.size, -1.0)
-        trace = mag.trace_field_line(time, _sm_pos(x_sm), maginput, r0=search.trace_r0)
-        if _count_field_minima(trace.blocal) != 1:
+        if not line_ok(x_sm):
             return open_shell, open_shell.copy()
 
         equator = mag.find_magequator(time, _sm_pos(x_sm), maginput)  # GEO; shared by all alpha
@@ -1538,44 +1565,44 @@ def _lcds_search(
         x_sm=np.nan,
     )
 
-    # --- Pass 1: coarse single-min march (shared); direction set by the start point. ---
-    closed = single_min(start)
+    # --- Pass 1: coarse line_ok march (shared); direction set by the start point. ---
+    closed = line_ok(start)
 
     if not closed:
-        # OPEN start: march INWARD to the first (outermost) single-min shell.
+        # OPEN start: march INWARD to the first (outermost) line_ok shell.
         x_anchor = -1.0
         itx = 0
         while itx <= max_itx:
             x_sm = start - coarse_step * itx
             if x_sm <= 0:
                 break
-            if single_min(x_sm):
+            if line_ok(x_sm):
                 x_anchor = x_sm
                 break
             itx += 1
         if x_anchor < 0:
             return not_found
     else:
-        # CLOSED start: march OUTWARD, keeping the last single-min shell before it opens.
-        # If single-min holds to the ceiling, x_anchor == max_r and pass 3 censors below.
+        # CLOSED start: march OUTWARD, keeping the last line_ok shell before it opens.
+        # If line_ok holds to the ceiling, x_anchor == max_r and pass 3 censors below.
         x_anchor = start
         x_sm = start
         while closed and x_sm < max_r:
             x_sm = min(x_sm + coarse_step, max_r)
-            closed = single_min(x_sm)
+            closed = line_ok(x_sm)
             if closed:
                 x_anchor = x_sm
 
-    # --- Pass 2: medium single-min refinement (shared). ---
+    # --- Pass 2: medium line_ok refinement (shared). ---
     itx = 1
-    while itx <= max_itx and x_anchor + medium_step < max_r and single_min(x_anchor + medium_step):
+    while itx <= max_itx and x_anchor + medium_step < max_r and line_ok(x_anchor + medium_step):
         x_anchor += medium_step
         itx += 1
 
-    # --- Pass 2.5: fine single-min refinement (shared, traces only). ---
-    while x_anchor + fine_step < max_r and single_min(x_anchor + fine_step):
+    # --- Pass 2.5: fine line_ok refinement (shared, traces only). ---
+    while x_anchor + fine_step < max_r and line_ok(x_anchor + fine_step):
         x_anchor += fine_step
-    # x_anchor is the shared outermost single-min point at fine resolution.
+    # x_anchor is the shared outermost line_ok point at fine resolution.
 
     # --- Pass 3: real L* test for all pitch angles, sharing each probe's array call. ---
     # Every pitch angle's L* boundary is at or inside x_anchor. March inward; the first
