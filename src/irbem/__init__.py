@@ -77,4 +77,4 @@ __all__ = [
     "download_ts07d",
 ]
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
