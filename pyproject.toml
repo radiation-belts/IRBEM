@@ -40,7 +40,7 @@ path = "src/irbem/__init__.py"
 [tool.hatch.build.targets.wheel]
 packages = ["src/irbem"]
 
-# Platform wheels, built by .github/workflows/publish_pypi.yml.
+# Platform wheels, built by .github/workflows/build_wheels.yml.
 # libirbem is loaded with ctypes and does not link against Python, so the first build (the
 # oldest CPython) gives a py3-none-<platform> wheel. cibuildwheel reuses that wheel for every
 # later CPython and only installs and tests it there.

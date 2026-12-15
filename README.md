@@ -103,7 +103,7 @@ pip install irbem-elpaso
 The package is published as `irbem-elpaso` and imported as `irbem`.
 
 Wheels are published for Linux (manylinux x86_64 and aarch64, glibc 2.28 or
-newer) and macOS (arm64 and x86_64). They contain `libirbem.so` and the
+newer) and macOS (arm64). They contain `libirbem.so` and the
 gfortran runtime, so no compiler is needed. On other platforms pip installs the
 source distribution and compiles the Fortran library on your machine, which
 needs `make` and gfortran (see above). No library path is needed afterwards.
@@ -113,7 +113,7 @@ default. To compile for your own CPU (`-march=native`), or with another
 `IRBEM_NTIME_MAX`, install from source:
 
 ```bash
-pip install --no-binary irbem-elpaso irbem-elpaso
+uv pip install --no-binary irbem-elpaso irbem-elpaso
 ```
 
 Example:

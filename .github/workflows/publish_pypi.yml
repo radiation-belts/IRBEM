@@ -1,93 +1,23 @@
-name: Build wheels and publish to PyPI
+name: Publish to PyPI
 
-# Builds the platform wheels with cibuildwheel (configured in pyproject.toml, [tool.cibuildwheel])
-# and the sdist, and tests both. Pull requests that touch the build, and manual runs, stop there;
-# a published release also uploads everything to PyPI.
+# Builds the wheels and the sdist with build_wheels.yml, then uploads them to PyPI.
 #
-# Keep this file name: PyPI's trusted publisher is registered for publish_pypi.yml.
+# Keep this file name, and keep the publish job here rather than in build_wheels.yml: PyPI's
+# trusted publisher is registered for publish_pypi.yml.
 
 on:
   release:
     types: [published]
-  pull_request:
-    branches: [GFZ]
-    paths:
-      - pyproject.toml
-      - hatch_build.py
-      - Makefile
-      - compile/**
-      - .github/workflows/publish_pypi.yml
-  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  wheels:
-    name: Wheel (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        # manylinux x86_64 and aarch64, macOS arm64 and x86_64.
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel]
-
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-          # The Makefile records `git describe` and the commit count in the library.
-          fetch-depth: 0
-
-      # The runner image's Homebrew gfortran, which the osx64 makefile picks, ships a
-      # libgfortran built for the runner's macOS version. delocate refuses to bundle it into a
-      # wheel that claims an older one.
-      - name: Match the macOS deployment target to Homebrew's libgfortran
-        if: runner.os == 'macOS'
-        run: echo "MACOSX_DEPLOYMENT_TARGET=$(sw_vers -productVersion | cut -d. -f1).0" >> "$GITHUB_ENV"
-
-      - name: Build and test wheels
-        uses: pypa/cibuildwheel@v4.4.0
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: wheels-${{ matrix.os }}
-          path: wheelhouse/*.whl
-          if-no-files-found: error
-
-  sdist:
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - name: Set up uv
-        uses: astral-sh/setup-uv@v10.0.0
-        with:
-          python-version: "3.13"
-          activate-environment: true
-          enable-cache: false
-
-      - name: Build sdist
-        run: uv build --sdist --out-dir dist/
-
-      - name: Check the sdist builds and installs
-        run: |
-          sudo apt-get install -y gfortran
-          uv pip install dist/irbem_elpaso-*.tar.gz pytest
-          cd "$RUNNER_TEMP" && python -m pytest "$GITHUB_WORKSPACE/tests"
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: sdist
-          path: dist/*.tar.gz
-          if-no-files-found: error
+  build:
+    uses: ./.github/workflows/build_wheels.yml
 
   publish:
-    if: github.event_name == 'release'
-    needs: [wheels, sdist]
+    needs: [build]
     runs-on: ubuntu-latest
     permissions:
       id-token: write # trusted publishing
