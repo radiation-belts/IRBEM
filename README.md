@@ -25,7 +25,8 @@ upstream it:
  - replaces the Python wrapper with the one developed in
    [EL_PASO](https://github.com/GFZ/EL_PASO) (`src/irbem/`);
  - packages everything as the `irbem-elpaso` Python distribution (imported
-   as `irbem`), which compiles the library with `make` and gfortran at
+   as `irbem`), with prebuilt wheels for Linux and macOS and a source
+   distribution that compiles the library with `make` and gfortran at
    install time;
  - contains GFZ fixes to the Fortran sources (see the git history).
 
@@ -81,7 +82,9 @@ The IRBEM team wishes to thank:
 
 Installation
 ------------
-IRBEM builds on Linux and macOS and needs `make` and a Fortran compiler
+The Python package ships prebuilt wheels for Linux and macOS (see "Python
+package"), which need no compiler. Building IRBEM from source works on Linux
+and macOS and needs `make` and a Fortran compiler
 ([gfortran](https://fortran-lang.org/learn/os_setup/install_gfortran)):
 
 ```bash
@@ -99,9 +102,21 @@ pip install irbem-elpaso
 
 The package is published as `irbem-elpaso` and imported as `irbem`.
 
-Only a source distribution is published, so pip compiles the Fortran library
-on your machine and puts `libirbem.so` inside the package. No library path is
-needed afterwards:
+Wheels are published for Linux (manylinux x86_64 and aarch64, glibc 2.28 or
+newer) and macOS (arm64 and x86_64). They contain `libirbem.so` and the
+gfortran runtime, so no compiler is needed. On other platforms pip installs the
+source distribution and compiles the Fortran library on your machine, which
+needs `make` and gfortran (see above). No library path is needed afterwards.
+
+The wheels are compiled for a generic CPU, with `IRBEM_NTIME_MAX` at its
+default. To compile for your own CPU (`-march=native`), or with another
+`IRBEM_NTIME_MAX`, install from source:
+
+```bash
+pip install --no-binary irbem-elpaso irbem-elpaso
+```
+
+Example:
 
 ```python
 from datetime import datetime

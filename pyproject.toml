@@ -40,6 +40,27 @@ path = "src/irbem/__init__.py"
 [tool.hatch.build.targets.wheel]
 packages = ["src/irbem"]
 
+# Platform wheels, built by .github/workflows/publish_pypi.yml.
+# libirbem is loaded with ctypes and does not link against Python, so the first build (the
+# oldest CPython) gives a py3-none-<platform> wheel. cibuildwheel reuses that wheel for every
+# later CPython and only installs and tests it there.
+[tool.cibuildwheel]
+archs = ["native"]
+# The musllinux images have no gfortran; musl users install the sdist.
+skip = ["*-musllinux_*"]
+# Wheels run on other machines: no -march=native, and never reuse a libirbem.so already in src/irbem.
+environment = { IRBEM_MARCH_NATIVE = "0", IRBEM_REBUILD = "1" }
+test-requires = ["pytest"]
+test-command = "pytest {project}/tests"
+# auditwheel (Linux) and delocate (macOS), the default repair commands, copy libgfortran and
+# libquadmath into the wheel.
+
+[tool.cibuildwheel.linux]
+# The project is copied into the container owned by the runner's user, so git, running as root,
+# refuses to read it. The Makefile writes the git revision into fortran_version.inc and the
+# Fortran build fails when git returns nothing.
+before-all = "git config --global --add safe.directory '*'"
+
 [dependency-groups]
 dev = [
     "ty",
