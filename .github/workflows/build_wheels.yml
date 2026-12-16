@@ -2,8 +2,8 @@ name: Build wheels
 
 # Builds the platform wheels with cibuildwheel (configured in pyproject.toml, [tool.cibuildwheel])
 # and the sdist, tests both, and uploads them as workflow artifacts. Runs on pull requests that
-# touch the build and on demand; publish_pypi.yml calls it for a release and uploads its artifacts
-# to PyPI.
+# touch the build or the code that goes into the wheels (source/, src/), and on demand;
+# publish_pypi.yml calls it for a release and uploads its artifacts to PyPI.
 
 on:
   pull_request:
@@ -13,6 +13,8 @@ on:
       - hatch_build.py
       - Makefile
       - compile/**
+      - source/**
+      - src/**
       - .github/workflows/build_wheels.yml
   workflow_dispatch:
   workflow_call:
