@@ -14,7 +14,7 @@ FC := $(shell bash -c "compgen -c gfortran | sort -V | tail -n1")
 CC = gcc
 LD := $(FC)
 
-FFLAGS=-fpic -fno-second-underscore -std=legacy -ffixed-line-length-none -O2
+FFLAGS=-fpic -fno-second-underscore -std=legacy -ffixed-line-length-none -O2 -fopenmp-simd
 CFLAGS=-fpic -O2
 LDFLAGS=-shared
 
