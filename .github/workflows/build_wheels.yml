@@ -29,8 +29,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # manylinux x86_64 and aarch64, macOS arm64.
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-latest]
+        # manylinux x86_64 and aarch64.
+        # TODO: macOS arm64 (macos-latest) is disabled, check back again Jan-Feb 2027:
+        # https://github.com/orgs/community/discussions/211885#discussioncomment-20363545
+        os: [ubuntu-24.04, ubuntu-24.04-arm] # macos-latest
 
     steps:
       - uses: actions/checkout@v7
@@ -39,12 +41,13 @@ jobs:
           # The Makefile records `git describe` and the commit count in the library.
           fetch-depth: 0
 
+      # Disabled along with macOS above (see the TODO in the matrix).
       # The runner image's Homebrew gfortran, which the osx64 makefile picks, ships a
       # libgfortran built for the runner's macOS version. delocate refuses to bundle it into a
       # wheel that claims an older one.
-      - name: Match the macOS deployment target to Homebrew's libgfortran
-        if: runner.os == 'macOS'
-        run: echo "MACOSX_DEPLOYMENT_TARGET=$(sw_vers -productVersion | cut -d. -f1).0" >> "$GITHUB_ENV"
+      # - name: Match the macOS deployment target to Homebrew's libgfortran
+      #   if: runner.os == 'macOS'
+      #   run: echo "MACOSX_DEPLOYMENT_TARGET=$(sw_vers -productVersion | cut -d. -f1).0" >> "$GITHUB_ENV"
 
       - name: Build and test wheels
         uses: pypa/cibuildwheel@v4.4.0

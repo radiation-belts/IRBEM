@@ -25,9 +25,9 @@ upstream it:
  - replaces the Python wrapper with the one developed in
    [EL_PASO](https://github.com/GFZ/EL_PASO) (`src/irbem/`);
  - packages everything as the `irbem-elpaso` Python distribution (imported
-   as `irbem`), with prebuilt wheels for Linux and macOS and a source
+   as `irbem`), with prebuilt wheels for Linux and a source
    distribution that compiles the library with `make` and gfortran at
-   install time;
+   install time (used on macOS for now);
  - contains GFZ fixes to the Fortran sources (see the git history).
 
 The original IRBEM project, documentation and other language wrappers are
@@ -82,8 +82,9 @@ The IRBEM team wishes to thank:
 
 Installation
 ------------
-The Python package ships prebuilt wheels for Linux and macOS (see "Python
-package"), which need no compiler. Building IRBEM from source works on Linux
+The Python package ships prebuilt wheels for Linux (see "Python
+package"), which need no compiler. macOS has no wheels for now, so installing
+there builds from source. Building IRBEM from source works on Linux
 and macOS and needs `make` and a Fortran compiler
 ([gfortran](https://fortran-lang.org/learn/os_setup/install_gfortran)):
 
@@ -103,10 +104,11 @@ pip install irbem-elpaso
 The package is published as `irbem-elpaso` and imported as `irbem`.
 
 Wheels are published for Linux (manylinux x86_64 and aarch64, glibc 2.28 or
-newer) and macOS (arm64). They contain `libirbem.so` and the
-gfortran runtime, so no compiler is needed. On other platforms pip installs the
-source distribution and compiles the Fortran library on your machine, which
-needs `make` and gfortran (see above). No library path is needed afterwards.
+newer). macOS wheels are disabled for now, so macOS installs from source and
+needs gfortran. The wheels contain `libirbem.so` and the gfortran runtime, so
+no compiler is needed. On other platforms pip installs the source distribution
+and compiles the Fortran library on your machine, which needs `make` and
+gfortran (see above). No library path is needed afterwards.
 
 The wheels are compiled for a generic CPU, with `IRBEM_NTIME_MAX` at its
 default. To compile for your own CPU (`-march=native`), or with another
