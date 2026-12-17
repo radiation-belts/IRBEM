@@ -1,36 +1,37 @@
 name: Publish to PyPI
 
-# Publishes the sdist only, like EL_PASO: IRBEM is compiled with make/gfortran on the
-# machine that installs the package, so no platform wheels are uploaded.
+# Builds the wheels and the sdist with build_wheels.yml, then uploads them to PyPI.
+#
+# Keep this file name, and keep the publish job here rather than in build_wheels.yml: PyPI's
+# trusted publisher is registered for publish_pypi.yml.
 
 on:
   release:
     types: [published]
 
+permissions:
+  contents: read
+
 jobs:
-  build-and-publish:
+  build:
+    uses: ./.github/workflows/build_wheels.yml
+
+  publish:
+    needs: [build]
     runs-on: ubuntu-latest
     permissions:
       id-token: write # trusted publishing
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist/
+          merge-multiple: true
 
       - name: Set up uv
         uses: astral-sh/setup-uv@v10.0.0
         with:
-          python-version: "3.13"
-          activate-environment: true
           enable-cache: false
-
-      - name: Build sdist
-        run: uv build --sdist --out-dir dist/
-
-      - name: Check the sdist builds and installs
-        run: |
-          sudo apt-get install -y gfortran
-          uv pip install dist/irbem_elpaso-*.tar.gz pytest
-          cd "$RUNNER_TEMP" && python -m pytest "$GITHUB_WORKSPACE/tests"
 
       - name: Publish to PyPI
         run: uv publish --trusted-publishing always dist/*
