@@ -613,13 +613,13 @@ C (sums in local variables: the compiler keeps them in registers)
       sd = 0.D0
       DO j = i1,i2-1,NB
         m = MIN(NB,i2-j)
-!GCC$ vector
+!$OMP SIMD
         DO i = 0,m
           d(i) = Bm-f(j+i)
           u(i) = SQRT(MAX(d(i),0.D0))
         ENDDO
 C both ends inside (B<Bm); used only where that holds
-!GCC$ vector
+!$OMP SIMD
         DO i = 1,m
           td(i) = 1.D0/(u(i-1)+u(i))
           tk(i) = (d(i-1)+u(i-1)*u(i)+d(i))*td(i)
